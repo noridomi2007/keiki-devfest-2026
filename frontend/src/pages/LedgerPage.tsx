@@ -39,6 +39,7 @@ export function LedgerPage({
   const [showManualModal, setShowManualModal] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
   const [txActionError, setTxActionError] = useState<string | null>(null);
+  const [showItemDetails, setShowItemDetails] = useState(false);
 
   // Manual entry form state
   const [manualDate, setManualDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -200,6 +201,7 @@ export function LedgerPage({
                   if (isNeedsReview) {
                     onSelectReviewItem();
                   } else {
+                    setShowItemDetails(false);
                     setSelectedTx(tx);
                   }
                 }}
@@ -381,6 +383,87 @@ export function LedgerPage({
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* Invoice Line Items Detail */}
+              {selectedTx.items && selectedTx.items.length > 0 && (
+                <div className="space-y-2.5 border-t border-border pt-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowItemDetails((prev) => !prev)}
+                    className="w-full justify-center gap-2 border-[#2E2396]/30 text-xs font-bold text-[#2E2396] hover:bg-[#2E2396]/5"
+                  >
+                    <AppIcon name="receipt_long" className="text-sm" />
+                    Chi tiết hóa đơn
+                    <AppIcon
+                      name={showItemDetails ? 'expand_less' : 'expand_more'}
+                      className="text-base"
+                    />
+                  </Button>
+
+                  {showItemDetails && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <div className="overflow-x-auto rounded-xl bg-[#F6F8FB]">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-border/60 text-[#475569]">
+                              <th className="px-3 py-2.5 font-bold">#</th>
+                              <th className="px-3 py-2.5 font-bold">Tên mặt hàng</th>
+                              <th className="px-3 py-2.5 text-right font-bold">SL</th>
+                              <th className="px-3 py-2.5 text-right font-bold">Đơn giá</th>
+                              <th className="px-3 py-2.5 text-right font-bold">Thành tiền</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/40">
+                            {selectedTx.items.map((item, idx) => (
+                              <tr
+                                key={`${item.name}-${idx}`}
+                                className="transition-colors hover:bg-white/60"
+                              >
+                                <td className="px-3 py-2 font-mono text-[#475569]">{idx + 1}</td>
+                                <td className="px-3 py-2 font-semibold text-[#111625]">
+                                  {item.name}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums text-[#111625]">
+                                  {item.quantity}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums text-[#111625]">
+                                  {formatVnd(item.unit_price_vnd)}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-[#2E2396]">
+                                  {formatVnd(item.line_total_vnd)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr className="border-t-2 border-[#2E2396]/20 bg-white/50">
+                              <td
+                                colSpan={4}
+                                className="px-3 py-2.5 text-right text-xs font-bold text-[#111625]"
+                              >
+                                Tổng cộng:
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono text-sm font-extrabold tabular-nums text-[#2E2396]">
+                                {formatVnd(
+                                  selectedTx.items.reduce((sum, i) => sum + i.line_total_vnd, 0)
+                                )}
+                              </td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+                    </motion.div>
+                  )}
                 </div>
               )}
 
