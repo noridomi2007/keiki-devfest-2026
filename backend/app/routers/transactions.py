@@ -334,3 +334,42 @@ async def reject_transaction(
         }
     )
     return repo.save_transaction(rejected_tx)
+
+
+@router.post("/{tx_id}/restore", response_model=Transaction)
+async def restore_transaction(
+    tx_id: str,
+    session: dict[str, Any] = Depends(require_session),
+) -> Transaction:
+    hid = str(session.get("hid", ""))
+    actor = str(session.get("owner") or "Chủ hộ")
+    tx = _get_owned_transaction(tx_id, hid)
+    _ensure_period_unlocked(hid, tx.date)
+
+    if tx.status != "rejected":
+        raise ApiError(
+            status_code=400,
+            code="TRANSACTION_NOT_DELETED",
+            message="Bút toán này hiện không nằm trong Thùng rác (chưa bị hủy).",
+        )
+
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    has_unresolved_warning = bool(
+        tx.clarification_question
+        and any(w.severity in ("high", "medium") for w in tx.warnings)
+    )
+    next_status = "needs_review" if has_unresolved_warning else "recorded"
+    restored_tx = tx.model_copy(
+        update={
+            "status": next_status,
+            "audit_log": _append_audit(
+                tx,
+                "restored",
+                actor,
+                "Khôi phục bút toán từ Thùng rác vào sổ kế toán",
+                now_iso,
+            ),
+            "updated_at": now_iso,
+        }
+    )
+    return repo.save_transaction(restored_tx)

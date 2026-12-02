@@ -83,7 +83,7 @@ class ExtractionResult(BaseModel):
 
 class AuditLogEntry(BaseModel):
     timestamp: str
-    action: Literal["created", "edited", "confirmed", "merged", "rejected"]
+    action: Literal["created", "edited", "confirmed", "merged", "rejected", "restored"]
     actor: str = "Chủ hộ"
     summary: str
 

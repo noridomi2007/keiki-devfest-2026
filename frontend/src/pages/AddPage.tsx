@@ -6,16 +6,18 @@ import { api } from '../api/endpoints';
 import { AgentTimeline } from '../components/AgentTimeline';
 import { useJobStream } from '../hooks/useJobStream';
 import { vi } from '../i18n/vi';
-import type { DocumentKind, Transaction } from '../types/contract';
+import type { DocumentKind, QuotaSummary, Transaction } from '../types/contract';
 import { AppIcon } from '@/components/AppIcon';
 
 interface AddPageProps {
+  quota?: QuotaSummary | null;
   onTransactionCreated: (tx?: Transaction) => void;
   onOpenReviewTab: () => void;
   onOpenLedgerTab: () => void;
 }
 
 export function AddPage({
+  quota,
   onTransactionCreated,
   onOpenReviewTab,
   onOpenLedgerTab,
@@ -219,7 +221,38 @@ export function AddPage({
                 Dành cho mọi Doanh nghiệp Vừa &amp; Nhỏ (SME) và Hộ kinh doanh tại Việt Nam
               </p>
             </div>
+            {quota && quota.enforced && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                  quota.ai_scans_remaining === 0
+                    ? 'border-[#B91C1C]/35 bg-red-50 text-[#B91C1C] dark:border-red-500/40 dark:bg-red-950/50 dark:text-red-300'
+                    : quota.ai_scans_remaining <= 5
+                      ? 'border-[#B45309]/35 bg-amber-50 text-[#B45309] dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-300'
+                      : 'border-border bg-muted/60 text-muted-foreground'
+                }`}
+              >
+                <AppIcon name="auto_awesome" className="text-xs" />
+                Còn {quota.ai_scans_remaining}/{quota.ai_scans_limit} lượt AI tháng này
+              </span>
+            )}
           </div>
+
+          {quota && quota.enforced && quota.ai_scans_remaining <= 5 && (
+            <div
+              className={`mb-4 flex items-start gap-2 rounded-xl border p-3 text-xs font-medium ${
+                quota.ai_scans_remaining === 0
+                  ? 'border-[#B91C1C]/35 bg-red-50 text-[#B91C1C] dark:border-red-500/40 dark:bg-red-950/50 dark:text-red-300'
+                  : 'border-[#B45309]/35 bg-amber-50 text-[#B45309] dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-300'
+              }`}
+            >
+              <AppIcon name="warning" className="mt-0.5 shrink-0 text-sm" />
+              <span>
+                {quota.ai_scans_remaining === 0
+                  ? `Hộ kinh doanh đã dùng hết ${quota.ai_scans_limit} lượt AI đọc chứng từ trong tháng ${quota.month}. Bạn vẫn có thể thêm giao dịch thủ công không giới hạn ở mục Sổ kế toán.`
+                  : `Sắp hết hạn mức AI tháng ${quota.month} (còn ${quota.ai_scans_remaining} lượt đọc chứng từ). Ghi sổ thủ công luôn không giới hạn.`}
+              </span>
+            </div>
+          )}
 
           {/* 3 Big Primary Action Buttons */}
           <div className="grid grid-cols-1 gap-3.5">

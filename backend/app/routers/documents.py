@@ -83,6 +83,18 @@ async def upload_document(
             message=sec_err,
         )
 
+    allowed, quota = repo.consume_ai_quota(hid, "scan")
+    if not allowed:
+        raise ApiError(
+            status_code=429,
+            code="MONTHLY_AI_QUOTA_EXCEEDED",
+            message=(
+                f"Hộ kinh doanh đã dùng hết {quota['ai_scans_used']}/{quota['ai_scans_limit']} lượt AI "
+                f"đọc chứng từ trong tháng {quota['month']} (gói {str(quota['plan']).upper()}). "
+                "Bạn vẫn có thể ghi sổ thủ công không giới hạn tại mục Sổ kế toán."
+            ),
+        )
+
     if raw_mime in ("image/jpeg", "image/png", "image/webp"):
         data = await asyncio.to_thread(strip_image_exif, data, raw_mime)
 
@@ -138,6 +150,18 @@ async def submit_voice_text(
             status_code=400,
             code="EMPTY_TRANSCRIPT",
             message="Nội dung câu nói quá ngắn. Anh/chị vui lòng nói hoặc nhập rõ giao dịch nhé.",
+        )
+
+    allowed, quota = repo.consume_ai_quota(hid, "scan")
+    if not allowed:
+        raise ApiError(
+            status_code=429,
+            code="MONTHLY_AI_QUOTA_EXCEEDED",
+            message=(
+                f"Hộ kinh doanh đã dùng hết {quota['ai_scans_used']}/{quota['ai_scans_limit']} lượt AI "
+                f"trong tháng {quota['month']} (gói {str(quota['plan']).upper()}). "
+                "Bạn vẫn có thể ghi sổ thủ công không giới hạn tại mục Sổ kế toán."
+            ),
         )
 
     doc_id = f"doc_{uuid.uuid4().hex[:8]}"

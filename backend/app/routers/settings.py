@@ -56,6 +56,11 @@ async def get_settings_status(request: Request) -> dict[str, object]:
         "google_client_id": settings.google_client_id or os.environ.get("GOOGLE_CLIENT_ID", "").strip(),
         "gcp_project": (settings.gcp_project or None) if session else None,
         "household": repo.get_household(hid) if session else None,
+        "quota": repo.get_quota_summary(hid) if session else None,
+        "otp_provider_configured": bool(
+            (settings.zalo_zns_access_token and settings.zalo_zns_template_id) or settings.otp_webhook_url
+        ),
+        "require_register_otp": settings.require_register_otp,
         "lan_urls": _get_lan_urls(settings.port) if (session and is_loopback_request(request)) else [],
     }
 

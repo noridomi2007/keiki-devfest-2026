@@ -14,6 +14,7 @@ from agent.client import create_gemini_client, resolve_gemini_api_key, resolve_g
 from agent.normalize import normalize_text
 from agent.schemas import AuditLogEntry
 from backend.app.core.config import settings
+from backend.app.core.errors import ApiError
 from backend.app.models import (
     AgentChatRequest,
     AgentChatResponse,
@@ -323,6 +324,17 @@ async def chat_with_agent(
 ) -> AgentChatResponse:
     hid = str(session.get("hid", ""))
     actor = str(session.get("owner") or "Chủ hộ")
+    allowed, quota = repo.consume_ai_quota(hid, "chat")
+    if not allowed:
+        raise ApiError(
+            status_code=429,
+            code="MONTHLY_AI_QUOTA_EXCEEDED",
+            message=(
+                f"Hộ kinh doanh đã dùng hết {quota['ai_chats_used']}/{quota['ai_chats_limit']} lượt hỏi "
+                f"Trợ lý Keiki AI trong tháng {quota['month']} (gói {str(quota['plan']).upper()}). "
+                "Hạn mức sẽ tự làm mới vào đầu tháng sau."
+            ),
+        )
     month = (payload.month or "2026-11")[:7]
     clean_msg = sanitize_prompt_input(payload.message or "").strip()
     norm = normalize_text(clean_msg)

@@ -6,10 +6,11 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { api } from '../api/endpoints';
+import { LineItemsEditor } from '../components/LineItemsEditor';
 import { vi } from '../i18n/vi';
-import type { Transaction } from '../types/contract';
+import type { Item, Transaction } from '../types/contract';
 import { formatDateVi, formatVnd } from '../utils/money';
-import { speakVietnamese } from '../utils/speech';
+import { toggleSpeakVietnamese, useSpeakingId } from '../utils/speech';
 import { AppIcon } from '@/components/AppIcon';
 
 interface ReviewPageProps {
@@ -22,9 +23,11 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAmount, setEditAmount] = useState<string>('');
   const [editCounterparty, setEditCounterparty] = useState<string>('');
+  const [editItems, setEditItems] = useState<Item[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [brokenImgIds, setBrokenImgIds] = useState<Record<string, boolean>>({});
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const speakingId = useSpeakingId();
 
   const handleConfirm = async (tx: Transaction, mergeIntoDuplicate: boolean) => {
     setBusyId(tx.id);
@@ -56,6 +59,7 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
     setEditingId(tx.id);
     setEditAmount(String(tx.amount_vnd));
     setEditCounterparty(tx.counterparty || '');
+    setEditItems(tx.items ? tx.items.map((it) => ({ ...it })) : []);
   };
 
   const saveEditAndConfirm = async (txId: string) => {
@@ -63,9 +67,22 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
     setReviewError(null);
     try {
       const amt = parseInt(editAmount.replace(/[^\d]/g, ''), 10);
+      const cleanedItems = editItems
+        .filter((it) => it.name.trim().length > 0 && Number(it.quantity) > 0)
+        .map((it) => {
+          const qty = Number(it.quantity) || 1;
+          const price = Math.max(0, Math.round(Number(it.unit_price_vnd) || 0));
+          return {
+            name: it.name.trim(),
+            quantity: qty,
+            unit_price_vnd: price,
+            line_total_vnd: Math.max(0, Math.round(qty * price)),
+          };
+        });
       await api.patchTransaction(txId, {
         amount_vnd: amt > 0 ? amt : undefined,
         counterparty: editCounterparty.trim() || undefined,
+        items: cleanedItems,
       });
       await api.confirmTransaction(txId, false);
       setEditingId(null);
@@ -146,17 +163,27 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                   </span>
                 </div>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() =>
-                  speakVietnamese(tx.clarification_question || tx.warnings[0]?.message || '')
-                }
-                className="h-9 shrink-0 font-bold"
-              >
-                <AppIcon name="volume_up" className="text-lg" />
-                {vi.actions.speakAloud}
-              </Button>
+              {(() => {
+                const speakKey = `review:${tx.id}`;
+                const isSpeakingThis = speakingId === speakKey;
+                return (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={isSpeakingThis ? 'destructive-solid' : 'default'}
+                    onClick={() =>
+                      void toggleSpeakVietnamese(
+                        tx.clarification_question || tx.warnings[0]?.message || '',
+                        speakKey
+                      )
+                    }
+                    className="h-9 shrink-0 font-bold"
+                  >
+                    <AppIcon name={isSpeakingThis ? 'stop_circle' : 'volume_up'} className="text-lg" />
+                    {isSpeakingThis ? 'Dừng đọc' : vi.actions.speakAloud}
+                  </Button>
+                );
+              })()}
             </div>
 
             <div className="grid grid-cols-1 gap-5 p-4 sm:p-5 lg:grid-cols-12">
@@ -300,6 +327,11 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                           className="mt-1 bg-card font-mono text-base font-bold text-[#2E2396] dark:text-indigo-300"
                         />
                       </div>
+                      <LineItemsEditor
+                        items={editItems}
+                        onChange={setEditItems}
+                        onApplyTotal={(sum) => setEditAmount(String(sum))}
+                      />
                       <div className="flex flex-wrap gap-2">
                         <Button
                           type="button"

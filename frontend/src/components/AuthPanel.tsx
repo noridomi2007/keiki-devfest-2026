@@ -50,6 +50,13 @@ export function AuthPanel({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Forgot-password 2-step OTP flow
+  const [forgotStep, setForgotStep] = useState<'none' | 'request' | 'confirm'>('none');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetPasswordConfirm, setResetPasswordConfirm] = useState('');
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
   const [googleClientId, setGoogleClientId] = useState(DEFAULT_GOOGLE_CLIENT_ID);
 
   useEffect(() => {
@@ -136,6 +143,63 @@ export function AuthPanel({
       address,
       auth_method: 'phone',
     });
+  };
+
+  const handleRequestOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setLoading(true);
+    try {
+      const res = await api.requestForgotPasswordOtp(phone);
+      setInfoMsg(res.message);
+      setForgotStep('confirm');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Không thể gửi mã OTP lúc này.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConfirmPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (resetPassword.length < 8) {
+      setErrorMsg('Mật khẩu mới phải có ít nhất 8 ký tự.');
+      return;
+    }
+    if (resetPassword !== resetPasswordConfirm) {
+      setErrorMsg('Mật khẩu xác nhận chưa trùng khớp.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await api.confirmForgotPasswordReset({
+        phone,
+        otp_code: resetOtp.trim(),
+        new_password: resetPassword,
+      });
+      setForgotStep('none');
+      setResetOtp('');
+      setResetPassword('');
+      setResetPasswordConfirm('');
+      onLoginSuccess(
+        {
+          owner: res.household?.owner || ownerName,
+          name: res.household?.name || shopName,
+          phone: res.household?.phone || phone,
+          tax_code: res.household?.tax_code || taxCode,
+          address: res.household?.address || address,
+          auth_method: 'phone',
+        },
+        res.message
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Đặt lại mật khẩu thất bại.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const ensureGoogleScriptLoaded = (): Promise<boolean> => {
@@ -329,136 +393,286 @@ export function AuthPanel({
         </div>
       )}
 
+      {infoMsg && (
+        <div className="mt-3.5 flex items-start gap-2 rounded-xl border border-[#0B6E54]/35 bg-emerald-50 p-3 text-xs font-medium text-[#0B6E54] dark:border-emerald-500/35 dark:bg-emerald-950/50 dark:text-emerald-300">
+          <AppIcon name="check_circle" className="shrink-0 text-base" />
+          <span>{infoMsg}</span>
+        </div>
+      )}
+
       <div className="my-5 flex items-center gap-3">
         <Separator className="flex-1" />
         <span className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
-          Hoặc dùng Số điện thoại
+          {forgotStep === 'none' ? 'Hoặc dùng Số điện thoại' : 'Khôi phục mật khẩu qua OTP'}
         </span>
         <Separator className="flex-1" />
       </div>
 
-      <Tabs
-        value={authMode}
-        onValueChange={(val) => {
-          setAuthMode(val as 'login' | 'register');
-          setErrorMsg(null);
-        }}
-        className="mb-4"
-      >
-        <TabsList className="grid h-10 w-full grid-cols-2 rounded-xl bg-muted p-1">
-          <TabsTrigger
-            value="login"
-            className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-card data-active:text-[#2E2396] dark:data-active:text-indigo-300"
-          >
-            Đăng nhập
-          </TabsTrigger>
-          <TabsTrigger
-            value="register"
-            className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-card data-active:text-[#2E2396] dark:data-active:text-indigo-300"
-          >
-            Đăng ký HKD mới
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
-
-      <form onSubmit={handleFormSubmit} className="space-y-3.5">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="block text-xs font-bold text-foreground">Số điện thoại</label>
-            <Input
-              type="tel"
-              required
-              placeholder="Nhập số điện thoại"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="mt-1 font-semibold"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-foreground">
-              {authMode === 'register' ? 'Mật khẩu mới (tối thiểu 8 ký tự)' : 'Mật khẩu'}
-            </label>
-            <Input
-              type="password"
-              required
-              minLength={authMode === 'register' ? 8 : undefined}
-              placeholder="Tối thiểu 8 ký tự"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 font-semibold"
-            />
+      {forgotStep !== 'none' ? (
+        <div className="space-y-3.5">
+          {forgotStep === 'request' ? (
+            <form onSubmit={handleRequestOtp} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-foreground">
+                  Số điện thoại đã đăng ký
+                </label>
+                <Input
+                  type="tel"
+                  required
+                  placeholder="Nhập số điện thoại của bạn"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="mt-1 font-semibold"
+                />
+                <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                  Keiki sẽ gửi mã xác thực OTP gồm 6 chữ số (hiệu lực 5 phút) để bạn đặt lại mật khẩu mới.
+                </p>
+              </div>
+              <Button
+                type="submit"
+                disabled={loading}
+                className="h-11 w-full rounded-xl text-sm font-bold"
+              >
+                <AppIcon name="send" className="text-base" />
+                {loading ? 'Đang gửi mã OTP...' : 'Gửi mã xác thực OTP'}
+              </Button>
+            </form>
+          ) : (
+            <form onSubmit={handleConfirmPasswordReset} className="space-y-3.5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold text-foreground">Số điện thoại</label>
+                  <Input
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="mt-1 font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-foreground">Mã OTP (6 chữ số)</label>
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    maxLength={6}
+                    placeholder="Nhập 6 số OTP"
+                    value={resetOtp}
+                    onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="mt-1 font-mono text-base font-bold tracking-widest"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold text-foreground">
+                    Mật khẩu mới (tối thiểu 8 ký tự)
+                  </label>
+                  <Input
+                    type="password"
+                    required
+                    minLength={8}
+                    placeholder="Nhập mật khẩu mới"
+                    value={resetPassword}
+                    onChange={(e) => setResetPassword(e.target.value)}
+                    className="mt-1 font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-foreground">
+                    Nhập lại mật khẩu mới
+                  </label>
+                  <Input
+                    type="password"
+                    required
+                    minLength={8}
+                    placeholder="Xác nhận mật khẩu mới"
+                    value={resetPasswordConfirm}
+                    onChange={(e) => setResetPasswordConfirm(e.target.value)}
+                    className="mt-1 font-semibold"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    setForgotStep('request');
+                    setErrorMsg(null);
+                  }}
+                  className="cursor-pointer text-xs font-bold text-[#2E2396] hover:underline dark:text-indigo-300"
+                >
+                  Gửi lại mã OTP khác
+                </button>
+              </div>
+              <Button
+                type="submit"
+                disabled={loading}
+                className="h-11 w-full rounded-xl text-sm font-bold"
+              >
+                <AppIcon name="lock" className="text-base" />
+                {loading ? 'Đang cập nhật mật khẩu...' : 'Đặt lại mật khẩu & Đăng nhập'}
+              </Button>
+            </form>
+          )}
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setForgotStep('none');
+                setErrorMsg(null);
+                setInfoMsg(null);
+              }}
+              className="cursor-pointer text-xs font-semibold text-muted-foreground hover:text-foreground hover:underline"
+            >
+              ← Quay lại đăng nhập
+            </button>
           </div>
         </div>
+      ) : (
+        <>
+          <Tabs
+            value={authMode}
+            onValueChange={(val) => {
+              setAuthMode(val as 'login' | 'register');
+              setErrorMsg(null);
+              setInfoMsg(null);
+            }}
+            className="mb-4"
+          >
+            <TabsList className="grid h-10 w-full grid-cols-2 rounded-xl bg-muted p-1">
+              <TabsTrigger
+                value="login"
+                className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-card data-active:text-[#2E2396] dark:data-active:text-indigo-300"
+              >
+                Đăng nhập
+              </TabsTrigger>
+              <TabsTrigger
+                value="register"
+                className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-card data-active:text-[#2E2396] dark:data-active:text-indigo-300"
+              >
+                Đăng ký HKD mới
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
 
-        {authMode === 'register' && (
-          <>
+          <form onSubmit={handleFormSubmit} className="space-y-3.5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-bold text-foreground">
-                  Người đại diện / Chủ hộ
-                </label>
+                <label className="block text-xs font-bold text-foreground">Số điện thoại</label>
                 <Input
-                  type="text"
+                  type="tel"
                   required
-                  placeholder="Nhập họ và tên chủ hộ"
-                  value={ownerName}
-                  onChange={(e) => setOwnerName(e.target.value)}
-                  className="mt-1"
+                  placeholder="Nhập số điện thoại"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="mt-1 font-semibold"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-foreground">
-                  Tên Doanh nghiệp / Hộ KD
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-bold text-foreground">
+                    {authMode === 'register' ? 'Mật khẩu mới (tối thiểu 8 ký tự)' : 'Mật khẩu'}
+                  </label>
+                  {authMode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotStep('request');
+                        setErrorMsg(null);
+                        setInfoMsg(null);
+                      }}
+                      className="cursor-pointer text-[11px] font-bold text-[#2E2396] hover:underline dark:text-indigo-300"
+                    >
+                      Quên mật khẩu?
+                    </button>
+                  )}
+                </div>
                 <Input
-                  type="text"
+                  type="password"
                   required
-                  placeholder="Nhập tên cửa hàng / hộ kinh doanh"
-                  value={shopName}
-                  onChange={(e) => setShopName(e.target.value)}
-                  className="mt-1"
+                  minLength={authMode === 'register' ? 8 : undefined}
+                  placeholder="Tối thiểu 8 ký tự"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="mt-1 font-semibold"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-bold text-foreground">
-                  Mã số thuế DN / HKD
-                </label>
-                <Input
-                  type="text"
-                  placeholder="Mã số thuế (không bắt buộc)"
-                  value={taxCode}
-                  onChange={(e) => setTaxCode(e.target.value)}
-                  className="mt-1 font-mono font-semibold"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-foreground">
-                  Địa chỉ trụ sở / cửa hàng
-                </label>
-                <Input
-                  type="text"
-                  placeholder="Nhập địa chỉ kinh doanh"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="mt-1"
-                />
-              </div>
-            </div>
-          </>
-        )}
+            {authMode === 'register' && (
+              <>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-bold text-foreground">
+                      Người đại diện / Chủ hộ
+                    </label>
+                    <Input
+                      type="text"
+                      required
+                      placeholder="Nhập họ và tên chủ hộ"
+                      value={ownerName}
+                      onChange={(e) => setOwnerName(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-foreground">
+                      Tên Doanh nghiệp / Hộ KD
+                    </label>
+                    <Input
+                      type="text"
+                      required
+                      placeholder="Nhập tên cửa hàng / hộ kinh doanh"
+                      value={shopName}
+                      onChange={(e) => setShopName(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
+                </div>
 
-        <Button
-          type="submit"
-          disabled={loading}
-          className="mt-2 h-11 w-full rounded-xl text-sm font-bold"
-        >
-          <AppIcon name={authMode === 'register' ? 'person_add' : 'login'} className="text-lg" />
-          {authMode === 'register' ? 'Tạo tài khoản & Mở sổ' : 'Đăng nhập & Mở sổ'}
-        </Button>
-      </form>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-bold text-foreground">
+                      Mã số thuế DN / HKD
+                    </label>
+                    <Input
+                      type="text"
+                      placeholder="Mã số thuế (không bắt buộc)"
+                      value={taxCode}
+                      onChange={(e) => setTaxCode(e.target.value)}
+                      className="mt-1 font-mono font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-foreground">
+                      Địa chỉ trụ sở / cửa hàng
+                    </label>
+                    <Input
+                      type="text"
+                      placeholder="Nhập địa chỉ kinh doanh"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
+            <Button
+              type="submit"
+              disabled={loading}
+              className="mt-2 h-11 w-full rounded-xl text-sm font-bold"
+            >
+              <AppIcon name={authMode === 'register' ? 'person_add' : 'login'} className="text-lg" />
+              {authMode === 'register' ? 'Tạo tài khoản & Mở sổ' : 'Đăng nhập & Mở sổ'}
+            </Button>
+          </form>
+        </>
+      )}
     </div>
   );
 

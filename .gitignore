@@ -27,6 +27,7 @@ build/
 # Local Runtime Uploads & State Snapshots
 backend/data/uploads/
 backend/data/keiki_runtime_state.json*
+backend/data/*.db*
 *.tmp
 *.log
 

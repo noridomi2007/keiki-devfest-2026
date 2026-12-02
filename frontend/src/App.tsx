@@ -426,6 +426,7 @@ export function App() {
               }`}
             >
               <AddPage
+                quota={settingsStatus?.quota}
                 onTransactionCreated={() => loadData()}
                 onOpenReviewTab={() => setActiveTab('review')}
                 onOpenLedgerTab={() => setActiveTab('ledger')}
@@ -553,6 +554,7 @@ export function App() {
             open={showProfileModal}
             onOpenChange={setShowProfileModal}
             household={hh}
+            quota={settingsStatus?.quota}
             onSaved={() => void loadData()}
           />
         </Suspense>

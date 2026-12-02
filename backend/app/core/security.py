@@ -62,6 +62,22 @@ _PROMPT_INJECTION_PATTERNS = re.compile(
 # Server-side revoked session token JTI denylist (prevents token replay after logout)
 _MAX_REVOKED_JTIS = 5000
 _REVOKED_JTIS: dict[str, int] = {}
+_PERSIST_REVOKED_JTI_CB: Any = None
+_CHECK_REVOKED_JTI_CB: Any = None
+_LOAD_TOKEN_VERSION_CB: Any = None
+
+
+def register_session_persistence_hooks(
+    save_revoked_jti: Any = None,
+    is_revoked_jti: Any = None,
+    load_token_version: Any = None,
+) -> None:
+    """Attach durable persistence (SQLite/Firestore) for revoked JTIs and token versions."""
+    global _PERSIST_REVOKED_JTI_CB, _CHECK_REVOKED_JTI_CB, _LOAD_TOKEN_VERSION_CB
+    _PERSIST_REVOKED_JTI_CB = save_revoked_jti
+    _CHECK_REVOKED_JTI_CB = is_revoked_jti
+    _LOAD_TOKEN_VERSION_CB = load_token_version
+
 
 # Per-household minimum valid token version (invalidates all older tokens upon password change)
 _MAX_HOUSEHOLD_TOKEN_VERSIONS = 50000
@@ -168,9 +184,25 @@ def verify_session_token(token: str) -> dict[str, Any] | None:
         jti = str(payload.get("jti", ""))
         if not jti or jti in _REVOKED_JTIS:
             return None
+        if _CHECK_REVOKED_JTI_CB is not None:
+            try:
+                if _CHECK_REVOKED_JTI_CB(jti):
+                    _REVOKED_JTIS[jti] = int(payload.get("exp", int(time.time()) + 86400))
+                    return None
+            except Exception:
+                pass
         hid = str(payload.get("hid", ""))
         token_ver = int(payload.get("ver", 1))
-        if hid and token_ver < get_household_token_version(hid):
+        min_ver = get_household_token_version(hid) if hid else 1
+        if hid and _LOAD_TOKEN_VERSION_CB is not None:
+            try:
+                persisted_ver = int(_LOAD_TOKEN_VERSION_CB(hid) or 1)
+                if persisted_ver > min_ver:
+                    set_household_token_version(hid, persisted_ver)
+                    min_ver = persisted_ver
+            except Exception:
+                pass
+        if hid and token_ver < min_ver:
             return None
         return payload
     except Exception:
@@ -178,11 +210,18 @@ def verify_session_token(token: str) -> dict[str, Any] | None:
 
 
 def revoke_session_token(token: str) -> None:
-    """Revoke a session token's JTI so it cannot be replayed after logout."""
+    """Revoke a session token's JTI in RAM and durable storage so it cannot be replayed after logout."""
     _cleanup_revoked_jtis()
     claims = verify_session_token(token)
     if claims and "jti" in claims:
-        _REVOKED_JTIS[str(claims["jti"])] = int(claims.get("exp", int(time.time()) + 86400))
+        jti_str = str(claims["jti"])
+        exp_ts = int(claims.get("exp", int(time.time()) + 86400))
+        _REVOKED_JTIS[jti_str] = exp_ts
+        if _PERSIST_REVOKED_JTI_CB is not None:
+            try:
+                _PERSIST_REVOKED_JTI_CB(jti_str, exp_ts)
+            except Exception:
+                pass
 
 
 def extract_raw_token(request: Request) -> str:

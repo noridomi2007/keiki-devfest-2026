@@ -19,7 +19,7 @@ import { OdometerNumber } from '../components/OdometerNumber';
 import { vi } from '../i18n/vi';
 import type { ReportResponse } from '../types/contract';
 import { formatVnd, getLocalMonthIso } from '../utils/money';
-import { speakVietnamese } from '../utils/speech';
+import { toggleSpeakVietnamese, useSpeakingId } from '../utils/speech';
 import { AppIcon } from '@/components/AppIcon';
 
 interface ReportPageProps {
@@ -39,6 +39,9 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
   const [reportError, setReportError] = useState<string | null>(null);
   const [lockBusy, setLockBusy] = useState(false);
   const [lockError, setLockError] = useState<string | null>(null);
+  const speakingId = useSpeakingId();
+  const reportSpeakId = `report:${month}`;
+  const isSpeakingReport = speakingId === reportSpeakId;
 
   const loadReport = async (targetMonth: string, isMounted = () => true) => {
     setLoading(true);
@@ -201,12 +204,12 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
             <Button
               type="button"
               size="sm"
-              variant="secondary"
-              onClick={() => speakVietnamese(report.summary_text || '')}
-              className="text-[#2E2396] dark:text-indigo-300"
+              variant={isSpeakingReport ? 'destructive-solid' : 'secondary'}
+              onClick={() => void toggleSpeakVietnamese(report.summary_text || '', reportSpeakId)}
+              className={isSpeakingReport ? '' : 'text-[#2E2396] dark:text-indigo-300'}
             >
-              <AppIcon name="volume_up" className="text-base" />
-              Nghe đọc báo cáo
+              <AppIcon name={isSpeakingReport ? 'stop_circle' : 'volume_up'} className="text-base" />
+              {isSpeakingReport ? 'Dừng đọc' : 'Nghe đọc báo cáo'}
             </Button>
           </div>
           <p className="text-sm leading-relaxed text-foreground">{report.summary_text}</p>

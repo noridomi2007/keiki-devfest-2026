@@ -49,7 +49,7 @@ export interface Warning {
 
 export interface AuditLogEntry {
   timestamp: string;
-  action: 'created' | 'edited' | 'confirmed' | 'merged' | 'rejected';
+  action: 'created' | 'edited' | 'confirmed' | 'merged' | 'rejected' | 'restored';
   actor: string;
   summary: string;
 }
@@ -200,6 +200,18 @@ export interface ReportResponse {
   eval_benchmark?: EvalBenchmarkSummary | null;
 }
 
+export interface QuotaSummary {
+  plan: 'free' | 'pro' | string;
+  month: string;
+  ai_scans_used: number;
+  ai_scans_limit: number;
+  ai_scans_remaining: number;
+  ai_chats_used: number;
+  ai_chats_limit: number;
+  ai_chats_remaining: number;
+  enforced: boolean;
+}
+
 export interface SettingsStatus {
   authenticated?: boolean;
   gemini_configured: boolean;
@@ -207,6 +219,9 @@ export interface SettingsStatus {
   google_client_id?: string;
   gcp_project: string | null;
   lan_urls?: string[];
+  quota?: QuotaSummary | null;
+  otp_provider_configured?: boolean;
+  require_register_otp?: boolean;
   household: {
     id?: string;
     name?: string;
@@ -220,5 +235,6 @@ export interface SettingsStatus {
     business_sector?: string;
     revenue_tier?: string;
     tax_method?: string;
+    plan?: string;
   };
 }

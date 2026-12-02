@@ -5,7 +5,7 @@ import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { JobEventRecord, Transaction } from '../types/contract';
 import { formatVnd } from '../utils/money';
-import { speakVietnamese } from '../utils/speech';
+import { toggleSpeakVietnamese, useSpeakingId } from '../utils/speech';
 import { Stamp } from './Stamp';
 import { AppIcon } from '@/components/AppIcon';
 
@@ -37,9 +37,12 @@ export function AgentTimeline({
   onOpenReviewTab,
   onOpenLedgerTab,
 }: AgentTimelineProps) {
+  const speakingId = useSpeakingId();
   if (events.length === 0 && !isRunning) {
     return null;
   }
+  const timelineSpeakId = `timeline:${resultTransaction?.id || 'active'}`;
+  const isSpeakingTimeline = speakingId === timelineSpeakId;
 
   return (
     <Card aria-live="polite" className="mt-5 gap-0 py-0">
@@ -158,11 +161,17 @@ export function AgentTimeline({
                     <Button
                       type="button"
                       size="sm"
-                      onClick={() => speakVietnamese(resultTransaction.clarification_question || '')}
+                      variant={isSpeakingTimeline ? 'destructive-solid' : 'default'}
+                      onClick={() =>
+                        void toggleSpeakVietnamese(
+                          resultTransaction.clarification_question || '',
+                          timelineSpeakId
+                        )
+                      }
                       className="shrink-0"
                     >
-                      <AppIcon name="volume_up" className="text-base" />
-                      Nghe đọc
+                      <AppIcon name={isSpeakingTimeline ? 'stop_circle' : 'volume_up'} className="text-base" />
+                      {isSpeakingTimeline ? 'Dừng đọc' : 'Nghe đọc'}
                     </Button>
                   </div>
                 </div>

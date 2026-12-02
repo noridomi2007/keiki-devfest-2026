@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
+import time
 from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, Request, Response
@@ -14,6 +16,7 @@ from pydantic import BaseModel
 from backend.app.core.config import settings
 from backend.app.core.errors import ApiError
 from backend.app.core.security import (
+    _get_client_ip,
     bump_household_token_version,
     clear_session_cookie,
     create_session_token,
@@ -27,11 +30,166 @@ from backend.app.core.security import (
 from backend.app.models import PasswordChangeRequest
 from backend.app.repositories import repo
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 _ACCOUNT_MAX_FAILS = 5
 _ACCOUNT_LOCK_SECONDS = 300.0
+_OTP_TTL_SECONDS = 300
+_OTP_MAX_ATTEMPTS = 5
+_OTP_PHONE_LIMIT = 3
+_OTP_IP_LIMIT = 6
+_OTP_WINDOW_SECONDS = 600.0
 _REGISTER_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _otp_provider_configured() -> bool:
+    return bool(
+        (settings.zalo_zns_access_token and settings.zalo_zns_template_id)
+        or settings.otp_webhook_url
+    )
+
+
+def _hash_otp(purpose: str, norm_phone: str, code: str) -> str:
+    msg = f"{purpose}:{norm_phone}:{code.strip()}".encode("utf-8")
+    return hmac.new(settings.session_secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+
+def _generate_otp_code() -> str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def _enforce_otp_rate_limit(request: Request, norm_phone: str, purpose: str) -> None:
+    if not settings.enable_rate_limit:
+        return
+    client_ip = _get_client_ip(request)
+    ok_phone, _, retry_phone = rate_limiter.check(
+        f"otp_phone:{purpose}:{norm_phone}",
+        limit=_OTP_PHONE_LIMIT,
+        window_seconds=_OTP_WINDOW_SECONDS,
+    )
+    if not ok_phone:
+        raise ApiError(
+            status_code=429,
+            code="OTP_RATE_LIMITED",
+            message=f"Bạn vừa yêu cầu quá nhiều mã OTP cho số này. Vui lòng thử lại sau {retry_phone} giây.",
+        )
+    ok_ip, _, retry_ip = rate_limiter.check(
+        f"otp_ip:{purpose}:{client_ip}",
+        limit=_OTP_IP_LIMIT,
+        window_seconds=_OTP_WINDOW_SECONDS,
+    )
+    if not ok_ip:
+        raise ApiError(
+            status_code=429,
+            code="OTP_RATE_LIMITED",
+            message=f"Thiết bị của bạn yêu cầu mã OTP quá nhanh. Vui lòng thử lại sau {retry_ip} giây.",
+        )
+
+
+async def _deliver_otp(norm_phone: str, otp_code: str, purpose: str) -> tuple[bool, str]:
+    """Deliver a 6-digit OTP via Zalo ZNS, configured SMS webhook, or local dev server log."""
+    if settings.zalo_zns_access_token and settings.zalo_zns_template_id:
+        zalo_phone = f"84{norm_phone[1:]}" if norm_phone.startswith("0") else norm_phone
+        try:
+            async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+                resp = await client.post(
+                    "https://business.openapi.zalo.me/message/template",
+                    headers={
+                        "access_token": settings.zalo_zns_access_token,
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "phone": zalo_phone,
+                        "template_id": settings.zalo_zns_template_id,
+                        "template_data": {"otp": otp_code},
+                        "tracking_id": f"keiki_{purpose}_{secrets.token_hex(6)}",
+                    },
+                )
+                body = resp.json() if resp.status_code == 200 else {}
+                if resp.status_code == 200 and int(body.get("error", -1)) == 0:
+                    return True, "zalo_zns"
+                logger.warning("Zalo ZNS OTP delivery failed (status=%s): %s", resp.status_code, body)
+        except Exception as exc:
+            logger.warning("Zalo ZNS OTP delivery exception: %s", exc)
+
+    if settings.otp_webhook_url:
+        headers = {"Content-Type": "application/json"}
+        if settings.otp_webhook_token:
+            headers["Authorization"] = f"Bearer {settings.otp_webhook_token}"
+        try:
+            async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+                resp = await client.post(
+                    settings.otp_webhook_url,
+                    headers=headers,
+                    json={
+                        "phone": norm_phone,
+                        "otp": otp_code,
+                        "purpose": purpose,
+                        "app": "Keiki",
+                    },
+                )
+                if 200 <= resp.status_code < 300:
+                    return True, "webhook"
+                logger.warning("OTP webhook delivery failed (status=%s)", resp.status_code)
+        except Exception as exc:
+            logger.warning("OTP webhook delivery exception: %s", exc)
+
+    if not settings.is_cloud_run:
+        logger.info("[DEV OTP] purpose=%s phone=%s code=%s (expires in %ds)", purpose, norm_phone, otp_code, _OTP_TTL_SECONDS)
+        return True, "dev_log"
+
+    return False, "unconfigured"
+
+
+def _verify_and_consume_otp(purpose: str, norm_phone: str, otp_code: str) -> None:
+    clean_code = (otp_code or "").strip()
+    if len(clean_code) != 6 or not clean_code.isdigit():
+        raise ApiError(
+            status_code=400,
+            code="INVALID_OR_EXPIRED_OTP",
+            message="Mã OTP không hợp lệ (cần đúng 6 chữ số) hoặc đã hết hạn.",
+        )
+    otp_key = f"{purpose}:{norm_phone}"
+    rec = repo.get_otp(otp_key)
+    now = int(time.time())
+    if not rec or int(rec.get("expires_at", 0)) < now:
+        if rec:
+            repo.delete_otp(otp_key)
+        raise ApiError(
+            status_code=400,
+            code="INVALID_OR_EXPIRED_OTP",
+            message="Mã OTP không đúng hoặc đã hết hạn. Vui lòng yêu cầu mã mới.",
+        )
+
+    attempts = int(rec.get("attempts", 0))
+    if attempts >= _OTP_MAX_ATTEMPTS:
+        repo.delete_otp(otp_key)
+        raise ApiError(
+            status_code=429,
+            code="OTP_MAX_ATTEMPTS_EXCEEDED",
+            message="Bạn đã nhập sai mã OTP quá nhiều lần. Vui lòng yêu cầu mã OTP mới.",
+        )
+
+    expected_hash = str(rec.get("code_hash", ""))
+    provided_hash = _hash_otp(purpose, norm_phone, clean_code)
+    if not hmac.compare_digest(provided_hash, expected_hash):
+        next_attempts = attempts + 1
+        if next_attempts >= _OTP_MAX_ATTEMPTS:
+            repo.delete_otp(otp_key)
+            raise ApiError(
+                status_code=429,
+                code="OTP_MAX_ATTEMPTS_EXCEEDED",
+                message="Bạn đã nhập sai mã OTP quá 5 lần. Mã cũ đã bị hủy, vui lòng gửi mã mới.",
+            )
+        repo.save_otp(otp_key, {**rec, "attempts": next_attempts})
+        raise ApiError(
+            status_code=400,
+            code="INVALID_OR_EXPIRED_OTP",
+            message=f"Mã OTP không chính xác (còn {_OTP_MAX_ATTEMPTS - next_attempts} lần thử).",
+        )
+
+    repo.delete_otp(otp_key)
 
 
 def _get_register_lock(norm_phone: str) -> asyncio.Lock:
@@ -93,6 +251,22 @@ class RegisterRequest(BaseModel):
     name: str
     tax_code: str = ""
     address: str = "TP. Hồ Chí Minh"
+    otp_code: str = ""
+
+
+class OtpSendRequest(BaseModel):
+    phone: str
+    purpose: str = "register"
+
+
+class ForgotPasswordRequest(BaseModel):
+    phone: str
+
+
+class ForgotPasswordConfirmRequest(BaseModel):
+    phone: str
+    otp_code: str
+    new_password: str
 
 
 class LoginRequest(BaseModel):
@@ -152,6 +326,9 @@ async def register_household(
                 code="PHONE_ALREADY_REGISTERED",
                 message="Số điện thoại này đã được đăng ký. Vui lòng chuyển sang tab Đăng nhập.",
             )
+
+        if settings.require_register_otp:
+            _verify_and_consume_otp("register", norm_phone, payload.otp_code)
 
         hid = f"hh_{secrets.token_hex(8)}"
         salt_hex, hash_hex = await asyncio.to_thread(_hash_password, password)
@@ -261,7 +438,7 @@ async def login_household(
         rate_limiter.clear_key(fail_key)
 
     hid = user["household_id"]
-    hh_info = repo.households.get(hid) or {
+    hh_info = repo.get_household(hid) or {
         "id": hid,
         "name": payload.name.strip() or "Hộ kinh doanh cá thể",
         "owner": user.get("owner") or payload.owner.strip() or "Chủ hộ kinh doanh",
@@ -412,7 +589,7 @@ async def login_with_google(
     identity_key = user_sub or user_email or owner_display.lower()
     hid = f"gg_{hashlib.sha256(identity_key.encode('utf-8')).hexdigest()[:24]}"
 
-    existing_hh = repo.households.get(hid) or {}
+    existing_hh = repo.get_household(hid) or {}
     default_shop = "Hộ kinh doanh (Google)"
     custom_shop = (
         payload.shop_name.strip()
@@ -454,6 +631,186 @@ async def logout_household(request: Request, response: Response) -> dict[str, st
     return {"status": "ok", "message": "Đã đăng xuất và thu hồi phiên an toàn."}
 
 
+@router.post("/otp/send")
+async def send_phone_otp(
+    payload: OtpSendRequest,
+    request: Request,
+) -> dict[str, object]:
+    purpose = (payload.purpose or "register").strip().lower()
+    if purpose not in {"register", "reset"}:
+        raise ApiError(
+            status_code=400,
+            code="INVALID_OTP_PURPOSE",
+            message="Mục đích gửi mã OTP không hợp lệ.",
+        )
+    norm_phone = _normalize_phone(payload.phone)
+    if len(norm_phone) < 8 or len(norm_phone) > 15:
+        raise ApiError(
+            status_code=400,
+            code="INVALID_PHONE",
+            message="Số điện thoại không hợp lệ (cần 8-15 chữ số).",
+        )
+    _enforce_otp_rate_limit(request, norm_phone, purpose)
+    if settings.is_cloud_run and not _otp_provider_configured():
+        raise ApiError(
+            status_code=503,
+            code="OTP_PROVIDER_NOT_CONFIGURED",
+            message="Hệ thống chưa kết nối cổng gửi mã OTP (Zalo ZNS / SMS). Vui lòng liên hệ quản trị viên hoặc đăng nhập bằng Google.",
+        )
+
+    otp_code = _generate_otp_code()
+    delivered, channel = await _deliver_otp(norm_phone, otp_code, purpose)
+    if not delivered:
+        raise ApiError(
+            status_code=503,
+            code="OTP_DELIVERY_FAILED",
+            message="Không thể gửi mã OTP lúc này. Vui lòng thử lại sau ít phút.",
+        )
+    repo.save_otp(
+        f"{purpose}:{norm_phone}",
+        {
+            "phone": norm_phone,
+            "purpose": purpose,
+            "code_hash": _hash_otp(purpose, norm_phone, otp_code),
+            "expires_at": int(time.time()) + _OTP_TTL_SECONDS,
+            "attempts": 0,
+        },
+    )
+    return {
+        "status": "ok",
+        "channel": channel,
+        "expires_in_seconds": _OTP_TTL_SECONDS,
+        "message": "Mã xác thực OTP 6 chữ số đã được gửi (hiệu lực 5 phút).",
+    }
+
+
+@router.post("/forgot-password/request")
+async def request_forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+) -> dict[str, object]:
+    norm_phone = _normalize_phone(payload.phone)
+    if len(norm_phone) < 8 or len(norm_phone) > 15:
+        raise ApiError(
+            status_code=400,
+            code="INVALID_PHONE",
+            message="Số điện thoại không hợp lệ (cần 8-15 chữ số).",
+        )
+    _enforce_otp_rate_limit(request, norm_phone, "reset")
+    if settings.is_cloud_run and not _otp_provider_configured():
+        raise ApiError(
+            status_code=503,
+            code="OTP_PROVIDER_NOT_CONFIGURED",
+            message="Cổng gửi mã OTP đặt lại mật khẩu (Zalo ZNS / SMS) chưa được cấu hình trên máy chủ. Vui lòng liên hệ hỗ trợ hoặc dùng tài khoản Google.",
+        )
+
+    user = repo.get_user_by_phone(norm_phone)
+    channel = "zalo_zns" if (settings.zalo_zns_access_token and settings.zalo_zns_template_id) else (
+        "webhook" if settings.otp_webhook_url else "dev_log"
+    )
+    if user is not None:
+        otp_code = _generate_otp_code()
+        delivered, channel = await _deliver_otp(norm_phone, otp_code, "reset")
+        if not delivered:
+            raise ApiError(
+                status_code=503,
+                code="OTP_DELIVERY_FAILED",
+                message="Không thể gửi mã OTP lúc này. Vui lòng thử lại sau ít phút.",
+            )
+        repo.save_otp(
+            f"reset:{norm_phone}",
+            {
+                "phone": norm_phone,
+                "purpose": "reset",
+                "code_hash": _hash_otp("reset", norm_phone, otp_code),
+                "expires_at": int(time.time()) + _OTP_TTL_SECONDS,
+                "attempts": 0,
+            },
+        )
+    else:
+        # Constant-time dummy work to prevent account enumeration by response timing
+        _hash_otp("reset", norm_phone, "000000")
+
+    return {
+        "status": "ok",
+        "channel": channel,
+        "expires_in_seconds": _OTP_TTL_SECONDS,
+        "message": "Nếu số điện thoại đã đăng ký trên Keiki, mã xác thực OTP 6 chữ số đã được gửi (hiệu lực 5 phút).",
+    }
+
+
+@router.post("/forgot-password/confirm")
+async def confirm_forgot_password(
+    payload: ForgotPasswordConfirmRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, object]:
+    norm_phone = _normalize_phone(payload.phone)
+    if len(norm_phone) < 8 or len(norm_phone) > 15:
+        raise ApiError(
+            status_code=400,
+            code="INVALID_PHONE",
+            message="Số điện thoại không hợp lệ.",
+        )
+    if len(payload.new_password or "") < 8 or len(payload.new_password or "") > 256:
+        raise ApiError(
+            status_code=400,
+            code="WEAK_PASSWORD",
+            message="Mật khẩu mới phải có từ 8 đến 256 ký tự.",
+        )
+
+    _verify_and_consume_otp("reset", norm_phone, payload.otp_code)
+
+    user = repo.get_user_by_phone(norm_phone)
+    if not user:
+        raise ApiError(
+            status_code=400,
+            code="INVALID_OR_EXPIRED_OTP",
+            message="Mã OTP không đúng hoặc đã hết hạn.",
+        )
+
+    new_salt, new_hash = await asyncio.to_thread(_hash_password, payload.new_password)
+    hid = str(user["household_id"])
+    new_ver = bump_household_token_version(hid)
+    rate_limiter.clear_key(f"acct_fail:{norm_phone}")
+
+    updated_user = {
+        **user,
+        "salt": new_salt,
+        "password_hash": new_hash,
+        "token_version": str(new_ver),
+    }
+    repo.save_user(norm_phone, updated_user)
+
+    hh_info = repo.get_household(hid) or {
+        "id": hid,
+        "name": "Hộ kinh doanh cá thể",
+        "owner": user.get("owner") or "Chủ hộ kinh doanh",
+        "phone": user.get("display_phone") or payload.phone.strip(),
+        "tax_code": "",
+        "address": "TP. Hồ Chí Minh",
+        "email": "",
+        "picture": "",
+        "auth_method": "password",
+    }
+    hh_info["token_version"] = str(new_ver)
+    repo.save_household(hid, hh_info)
+
+    fresh_token = create_session_token(
+        household_id=hid,
+        owner=str(hh_info.get("owner") or user.get("owner") or "Chủ hộ"),
+        email=str(hh_info.get("email") or ""),
+        auth_method="password",
+        token_version=new_ver,
+    )
+    set_session_cookie(response, request, fresh_token)
+    return {
+        "status": "ok",
+        "household": hh_info,
+        "message": "Đã đặt lại mật khẩu thành công! Các phiên cũ đã bị đăng xuất an toàn.",
+    }
+
+
 @router.post("/change-password")
 async def change_account_password(
     payload: PasswordChangeRequest,
@@ -467,13 +824,20 @@ async def change_account_password(
         None,
     )
     if not user_key:
+        hh = repo.get_household(hid)
+        hh_phone = _normalize_phone(str((hh or {}).get("phone") or ""))
+        if hh_phone:
+            candidate = repo.get_user_by_phone(hh_phone)
+            if candidate and candidate.get("household_id") == hid:
+                user_key = hh_phone
+    if not user_key:
         raise ApiError(
             status_code=400,
             code="PASSWORD_NOT_APPLICABLE",
             message="Tài khoản đăng nhập qua Google không sử dụng mật khẩu SĐT.",
         )
 
-    user = repo.users[user_key]
+    user = repo.get_user_by_phone(user_key) or repo.users[user_key]
     pw_ok = await asyncio.to_thread(
         _verify_password,
         payload.current_password,

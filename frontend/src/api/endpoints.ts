@@ -238,6 +238,33 @@ export const api = {
       body: JSON.stringify({ current_password, new_password }),
     }),
 
+  requestForgotPasswordOtp: (phone: string) =>
+    requestJson<{ status: string; channel: string; expires_in_seconds: number; message: string }>(
+      '/api/auth/forgot-password/request',
+      {
+        method: 'POST',
+        body: JSON.stringify({ phone }),
+      }
+    ),
+
+  confirmForgotPasswordReset: (payload: {
+    phone: string;
+    otp_code: string;
+    new_password: string;
+  }) =>
+    requestJson<{ status: string; household: SettingsStatus['household']; message: string }>(
+      '/api/auth/forgot-password/confirm',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  restoreTransaction: (txId: string) =>
+    requestJson<Transaction>(`/api/transactions/${txId}/restore`, {
+      method: 'POST',
+    }),
+
   chatWithAgent: (message: string, month = getLocalMonthIso()) =>
     requestJson<AgentChatResponse>('/api/agent/chat', {
       method: 'POST',

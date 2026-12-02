@@ -86,6 +86,25 @@ class AppConfig(BaseModel):
     rate_limit_ai_per_min: int = int(os.environ.get("RATE_LIMIT_AI_PER_MIN", "25"))
     rate_limit_auth_per_min: int = int(os.environ.get("RATE_LIMIT_AUTH_PER_MIN", "30"))
     rate_limit_general_per_min: int = int(os.environ.get("RATE_LIMIT_GENERAL_PER_MIN", "180"))
+    enforce_ai_quota: bool = os.environ.get("ENFORCE_AI_QUOTA", "true").lower() == "true"
+    free_monthly_ai_scans: int = int(os.environ.get("FREE_MONTHLY_AI_SCANS", "50"))
+    free_monthly_ai_chats: int = int(os.environ.get("FREE_MONTHLY_AI_CHATS", "100"))
+    pro_monthly_ai_scans: int = int(os.environ.get("PRO_MONTHLY_AI_SCANS", "2000"))
+    pro_monthly_ai_chats: int = int(os.environ.get("PRO_MONTHLY_AI_CHATS", "5000"))
+    google_tts_api_key: str = os.environ.get("GOOGLE_TTS_API_KEY", "").strip()
+    google_tts_voice: str = os.environ.get("GOOGLE_TTS_VOICE", "vi-VN-Neural2-A").strip()
+    use_cloud_tts: bool = os.environ.get(
+        "USE_CLOUD_TTS",
+        "true" if (
+            os.environ.get("GOOGLE_TTS_API_KEY", "").strip()
+            or os.environ.get("K_SERVICE", "").strip()
+        ) else "false",
+    ).lower() == "true"
+    zalo_zns_access_token: str = os.environ.get("ZALO_ZNS_ACCESS_TOKEN", "").strip()
+    zalo_zns_template_id: str = os.environ.get("ZALO_ZNS_TEMPLATE_ID", "").strip()
+    otp_webhook_url: str = os.environ.get("OTP_WEBHOOK_URL", "").strip()
+    otp_webhook_token: str = os.environ.get("OTP_WEBHOOK_TOKEN", "").strip()
+    require_register_otp: bool = os.environ.get("REQUIRE_REGISTER_OTP", "false").lower() == "true"
     allowed_origins: list[str] = [
         o.strip()
         for o in os.environ.get(
@@ -95,6 +114,7 @@ class AppConfig(BaseModel):
         if o.strip()
     ]
     storage_dir: Path = Path(__file__).resolve().parent.parent.parent / "data" / "uploads"
+    db_file: Path = Path(__file__).resolve().parent.parent.parent / "data" / "keiki.db"
 
 
 settings = AppConfig()

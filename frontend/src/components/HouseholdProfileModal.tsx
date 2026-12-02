@@ -12,12 +12,13 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { AppIcon } from '@/components/AppIcon';
 import { api } from '../api/endpoints';
-import type { SettingsStatus } from '../types/contract';
+import type { QuotaSummary, SettingsStatus } from '../types/contract';
 
 interface HouseholdProfileModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   household: SettingsStatus['household'] | undefined;
+  quota?: QuotaSummary | null;
   onSaved: () => void;
 }
 
@@ -25,6 +26,7 @@ export function HouseholdProfileModal({
   open,
   onOpenChange,
   household,
+  quota,
   onSaved,
 }: HouseholdProfileModalProps) {
   const [name, setName] = useState('');
@@ -236,6 +238,72 @@ export function HouseholdProfileModal({
             </Button>
           </div>
         </form>
+
+        {quota && (
+          <>
+            <Separator />
+            <div className="space-y-2.5 rounded-xl border border-border bg-muted/45 p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
+                  <AppIcon name="auto_awesome" className="text-sm text-[#2E2396] dark:text-indigo-400" />
+                  Hạn mức AI tháng {quota.month}
+                </span>
+                <span className="rounded-full bg-[#2E2396]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#2E2396] uppercase dark:bg-indigo-500/20 dark:text-indigo-300">
+                  Gói {quota.plan === 'pro' ? 'Pro' : 'Miễn phí'}
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span>Đọc chứng từ / Giọng nói bằng AI</span>
+                  <span className="font-mono font-bold text-foreground">
+                    {quota.ai_scans_used} / {quota.ai_scans_limit} lượt
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-border/80">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      quota.ai_scans_remaining === 0
+                        ? 'bg-[#B91C1C]'
+                        : quota.ai_scans_remaining <= 5
+                          ? 'bg-[#B45309]'
+                          : 'bg-[#2E2396] dark:bg-indigo-400'
+                    }`}
+                    style={{
+                      width: `${Math.min(100, Math.round((quota.ai_scans_used / Math.max(1, quota.ai_scans_limit)) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span>Hỏi Trợ lý Kế toán AI</span>
+                  <span className="font-mono font-bold text-foreground">
+                    {quota.ai_chats_used} / {quota.ai_chats_limit} lượt
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-border/80">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      quota.ai_chats_remaining === 0
+                        ? 'bg-[#B91C1C]'
+                        : 'bg-[#0B6E54] dark:bg-emerald-400'
+                    }`}
+                    style={{
+                      width: `${Math.min(100, Math.round((quota.ai_chats_used / Math.max(1, quota.ai_chats_limit)) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Ghi sổ thủ công, xuất Excel chuẩn TT 152 và sao lưu JSON luôn{' '}
+                <strong className="text-foreground">không giới hạn</strong>. Hạn mức AI tự động làm mới mỗi đầu tháng.
+              </p>
+            </div>
+          </>
+        )}
 
         {isPasswordAccount && (
           <>
