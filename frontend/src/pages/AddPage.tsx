@@ -15,13 +15,6 @@ interface AddPageProps {
   onOpenLedgerTab: () => void;
 }
 
-const VOICE_SUGGESTIONS = [
-  'Hôm nay xuất bán 20 đơn hàng bán lẻ tổng cộng 800 nghìn đồng, khách trả tiền mặt.',
-  'Thu tiền hợp đồng dịch vụ thiết kế và in ấn của khách hàng 4 triệu 200 nghìn qua chuyển khoản.',
-  'Nhập 2 thùng nguyên vật liệu từ nhà cung cấp hết 540 nghìn tiền mặt.',
-  'Thanh toán tiền điện nước và internet cơ sở kinh doanh tháng này 1 triệu 250 nghìn.',
-];
-
 export function AddPage({
   onTransactionCreated,
   onOpenReviewTab,
@@ -33,7 +26,7 @@ export function AddPage({
   const [isUploading, setIsUploading] = useState(false);
   const [voiceBoxOpen, setVoiceBoxOpen] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
-  const [spokenText, setSpokenText] = useState(VOICE_SUGGESTIONS[0]);
+  const [spokenText, setSpokenText] = useState('');
 
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const receiptGalleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -422,21 +415,8 @@ export function AddPage({
                 value={spokenText}
                 onChange={(e) => setSpokenText(e.target.value)}
                 className="mt-2.5 w-full rounded-xl border border-border bg-card p-3 text-sm font-medium text-foreground focus:border-[#2E2396] focus:outline-none dark:focus:border-indigo-400"
-                placeholder="Ví dụ: Hôm nay xuất bán 20 đơn hàng tổng cộng 3 triệu 500 nghìn..."
+                placeholder="Bấm Bật Micro để nói hoặc nhập nội dung giao dịch của bạn..."
               />
-
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {VOICE_SUGGESTIONS.map((s, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setSpokenText(s)}
-                    className="cursor-pointer rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground hover:border-[#2E2396] hover:text-[#2E2396] dark:hover:border-indigo-400 dark:hover:text-indigo-300"
-                  >
-                    Mẫu {idx + 1}: "{s.slice(0, 42)}..."
-                  </button>
-                ))}
-              </div>
 
               <div className="mt-3 flex justify-end">
                 <Button

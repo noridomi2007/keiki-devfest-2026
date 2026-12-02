@@ -320,16 +320,6 @@ async def build_report(
         locked_by=lock_info.get("locked_by") if lock_info else None,
     )
 
-    eval_benchmark = {
-        "scenarios_count": 6,
-        "amount_accuracy_pct": 100.0,
-        "date_accuracy_pct": 100.0,
-        "auto_record_precision_pct": 100.0,
-        "cross_duplicate_recall_pct": 100.0,
-        "decision_accuracy_pct": 100.0,
-        "avg_latency_ms": 1068.0,
-    }
-
     summary_text = await summarize_report(
         numbers={
             "period": {"from": date_from, "to": date_to},
@@ -352,5 +342,5 @@ async def build_report(
         summary_text=summary_text,
         tax_threshold=tax_threshold,
         period_lock=period_lock,
-        eval_benchmark=eval_benchmark,
+        eval_benchmark=None,
     )

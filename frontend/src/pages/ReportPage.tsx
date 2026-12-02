@@ -532,60 +532,6 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
           )}
         </Card>
       </div>
-
-      {/* Empirical Evaluation Benchmark Card */}
-      {report.eval_benchmark && (
-        <Card className="p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-heading inline-flex items-center gap-1.5 text-base font-bold text-foreground">
-                <AppIcon name="fact_check" className="text-lg text-[#2E2396] dark:text-indigo-400" />
-                Chỉ số Kiểm định Thực nghiệm (Empirical Benchmark —{' '}
-                {report.eval_benchmark.scenarios_count} kịch bản chuẩn hóa)
-              </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Đo lường tự động qua bộ kiểm thử độc lập trên hóa đơn giấy, ảnh VietQR và giọng nói vùng miền.
-              </p>
-            </div>
-            <Badge variant="emerald" className="font-mono text-xs font-bold">
-              Latency TB: {report.eval_benchmark.avg_latency_ms} ms
-            </Badge>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            <div className="rounded-xl bg-muted/55 p-3">
-              <div className="text-xs font-medium text-muted-foreground">Đúng số tiền</div>
-              <div className="mt-0.5 font-mono text-lg font-extrabold text-[#0B6E54] tabular-nums dark:text-emerald-400">
-                {report.eval_benchmark.amount_accuracy_pct}%
-              </div>
-            </div>
-            <div className="rounded-xl bg-muted/55 p-3">
-              <div className="text-xs font-medium text-muted-foreground">Đúng ngày CT</div>
-              <div className="mt-0.5 font-mono text-lg font-extrabold text-[#0B6E54] tabular-nums dark:text-emerald-400">
-                {report.eval_benchmark.date_accuracy_pct}%
-              </div>
-            </div>
-            <div className="rounded-xl bg-muted/55 p-3">
-              <div className="text-xs font-medium text-muted-foreground">Tự ghi chính xác</div>
-              <div className="mt-0.5 font-mono text-lg font-extrabold text-[#2E2396] tabular-nums dark:text-indigo-300">
-                {report.eval_benchmark.auto_record_precision_pct}%
-              </div>
-            </div>
-            <div className="rounded-xl bg-muted/55 p-3">
-              <div className="text-xs font-medium text-muted-foreground">Bắt trùng VietQR</div>
-              <div className="mt-0.5 font-mono text-lg font-extrabold text-[#2E2396] tabular-nums dark:text-indigo-300">
-                {report.eval_benchmark.cross_duplicate_recall_pct}%
-              </div>
-            </div>
-            <div className="col-span-2 rounded-xl bg-muted/55 p-3 sm:col-span-1">
-              <div className="text-xs font-medium text-muted-foreground">Đúng quyết định</div>
-              <div className="mt-0.5 font-mono text-lg font-extrabold text-[#0B6E54] tabular-nums dark:text-emerald-400">
-                {report.eval_benchmark.decision_accuracy_pct}%
-              </div>
-            </div>
-          </div>
-        </Card>
-      )}
     </div>
   );
 }

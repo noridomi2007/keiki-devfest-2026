@@ -1,13 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -58,8 +51,6 @@ export function AuthPanel({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [googleClientId, setGoogleClientId] = useState(DEFAULT_GOOGLE_CLIENT_ID);
-  const [showGoogleModal, setShowGoogleModal] = useState(false);
-  const [clientIdInput, setClientIdInput] = useState(DEFAULT_GOOGLE_CLIENT_ID);
 
   useEffect(() => {
     setAuthMode(initialMode);
@@ -73,7 +64,6 @@ export function AuthPanel({
         const cid = (st.google_client_id || '').trim();
         if (cid) {
           setGoogleClientId(cid);
-          setClientIdInput(cid);
         }
       })
       .catch(() => {});
@@ -187,9 +177,8 @@ export function AuthPanel({
 
     if (!trimmedId.endsWith('.apps.googleusercontent.com')) {
       setErrorMsg(
-        'Mã Client ID chưa đúng định dạng chuẩn của Google (phải kết thúc bằng .apps.googleusercontent.com).'
+        'Tính năng đăng nhập Google hiện chưa sẵn sàng trên máy chủ. Vui lòng đăng nhập bằng số điện thoại hoặc thử lại sau.'
       );
-      setShowGoogleModal(true);
       return;
     }
 
@@ -220,9 +209,8 @@ export function AuthPanel({
                 access_token: tokenResponse.access_token,
                 shop_name: shopName || 'Hộ kinh doanh (Google)',
                 tax_code: taxCode || '',
-                address: address || 'TP. Hồ Chí Minh, Việt Nam',
+                address: address || 'Việt Nam',
               });
-              setShowGoogleModal(false);
               onLoginSuccess(
                 {
                   owner: res.household?.owner || ownerName,
@@ -265,31 +253,23 @@ export function AuthPanel({
         const lazyOauth2 = window.google?.accounts?.oauth2;
         if (!ready || !lazyOauth2) {
           setErrorMsg(
-            'Trình duyệt đang chặn hoặc chưa tải được Google Identity Services. Bạn có thể kiểm tra cài đặt Google OAuth bên dưới.'
+            'Không thể kết nối dịch vụ đăng nhập Google lúc này. Vui lòng kiểm tra kết nối mạng hoặc đăng nhập bằng số điện thoại.'
           );
-          setShowGoogleModal(true);
           return;
         }
         triggerTokenRequest(lazyOauth2);
       })
       .catch(() => {
         setLoading(false);
-        setShowGoogleModal(true);
+        setErrorMsg(
+          'Không thể mở cửa sổ đăng nhập Google. Vui lòng thử lại hoặc đăng nhập bằng số điện thoại.'
+        );
       });
   };
 
   const handleGoogleButtonClick = () => {
     const activeId = (googleClientId || DEFAULT_GOOGLE_CLIENT_ID).trim();
     launchRealGooglePopup(activeId);
-  };
-
-  const handleSaveClientIdAndPopup = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = (clientIdInput.trim() || DEFAULT_GOOGLE_CLIENT_ID).trim();
-    setErrorMsg(null);
-    setGoogleClientId(cleaned);
-    launchRealGooglePopup(cleaned);
-    api.updateGoogleClientId(cleaned).catch(() => {});
   };
 
   const formColumn = (
@@ -340,18 +320,6 @@ export function AuthPanel({
           </svg>
           <span>Tiếp tục với tài khoản Google</span>
         </Button>
-        <div className="flex justify-end pt-0.5">
-          <button
-            type="button"
-            onClick={() => {
-              setClientIdInput(googleClientId || DEFAULT_GOOGLE_CLIENT_ID);
-              setShowGoogleModal(true);
-            }}
-            className="cursor-pointer text-xs text-muted-foreground hover:text-[#2E2396] hover:underline dark:hover:text-indigo-300"
-          >
-            Tùy chỉnh Google Client ID
-          </button>
-        </div>
       </div>
 
       {errorMsg && (
@@ -400,7 +368,7 @@ export function AuthPanel({
             <Input
               type="tel"
               required
-              placeholder="0909 123 456"
+              placeholder="Nhập số điện thoại"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               className="mt-1 font-semibold"
@@ -432,7 +400,7 @@ export function AuthPanel({
                 <Input
                   type="text"
                   required
-                  placeholder="Nguyễn Minh Tâm"
+                  placeholder="Nhập họ và tên chủ hộ"
                   value={ownerName}
                   onChange={(e) => setOwnerName(e.target.value)}
                   className="mt-1"
@@ -445,7 +413,7 @@ export function AuthPanel({
                 <Input
                   type="text"
                   required
-                  placeholder="Cửa hàng Minh Tâm"
+                  placeholder="Nhập tên cửa hàng / hộ kinh doanh"
                   value={shopName}
                   onChange={(e) => setShopName(e.target.value)}
                   className="mt-1"
@@ -460,7 +428,7 @@ export function AuthPanel({
                 </label>
                 <Input
                   type="text"
-                  placeholder="0318899123"
+                  placeholder="Mã số thuế (không bắt buộc)"
                   value={taxCode}
                   onChange={(e) => setTaxCode(e.target.value)}
                   className="mt-1 font-mono font-semibold"
@@ -472,7 +440,7 @@ export function AuthPanel({
                 </label>
                 <Input
                   type="text"
-                  placeholder="TP. Hồ Chí Minh"
+                  placeholder="Nhập địa chỉ kinh doanh"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   className="mt-1"
@@ -554,66 +522,6 @@ export function AuthPanel({
           {formColumn}
         </Card>
       )}
-
-      {/* Google OAuth 2.0 Client ID Modal */}
-      <Dialog open={showGoogleModal} onOpenChange={setShowGoogleModal}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto p-0 sm:max-w-lg">
-          <DialogHeader className="border-b border-border bg-muted/60 px-6 py-4">
-            <div className="flex items-center gap-2.5 pr-6">
-              <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#4285F4"
-                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
-                />
-              </svg>
-              <div>
-                <DialogTitle className="font-bold text-foreground">
-                  Đăng nhập bằng Google vào Keiki
-                </DialogTitle>
-                <DialogDescription className="mt-0.5 text-xs text-muted-foreground">
-                  Kết nối tài khoản Google Workspace / Gmail hộ kinh doanh.
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-
-          <div className="space-y-5 p-6">
-            <form onSubmit={handleSaveClientIdAndPopup} className="space-y-2">
-              <p className="text-xs font-bold text-[#2E2396] dark:text-indigo-300">
-                Đăng nhập với Google OAuth 2.0 Client ID
-              </p>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Nhập Client ID dạng <code>*.apps.googleusercontent.com</code> để mở cửa sổ đăng nhập
-                chính thức của Google.
-              </p>
-              <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                <Input
-                  type="text"
-                  value={clientIdInput}
-                  onChange={(e) => setClientIdInput(e.target.value)}
-                  placeholder={DEFAULT_GOOGLE_CLIENT_ID}
-                  className="h-9 flex-1 bg-card font-mono text-xs"
-                />
-                <Button type="submit" size="sm" className="h-9 shrink-0 px-4 text-xs font-bold">
-                  Mở Popup Google
-                </Button>
-              </div>
-            </form>
-          </div>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

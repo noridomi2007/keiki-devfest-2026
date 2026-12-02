@@ -167,7 +167,7 @@ async def extract_from_voice(doc: DocumentRef, settings: AgentSettings) -> Extra
 
     if doc.preset_hint and doc.preset_hint.startswith("voice:"):
         spoken_text = doc.preset_hint.split("voice:", 1)[1].strip()
-        if api_key and spoken_text and not doc.document_id.startswith("eval_doc_"):
+        if api_key and spoken_text:
             try:
                 from google.genai import types
 

@@ -46,7 +46,7 @@ export function LedgerPage({
   const [manualDate, setManualDate] = useState(() => getLocalTodayIso());
   const [manualType, setManualType] = useState<'revenue' | 'expense'>('revenue');
   const [manualTaxGroup, setManualTaxGroup] = useState<TaxGroupType>('phan_phoi_hang_hoa');
-  const [manualAmount, setManualAmount] = useState('500000');
+  const [manualAmount, setManualAmount] = useState('');
   const [manualCounterparty, setManualCounterparty] = useState('');
   const [manualPayment, setManualPayment] = useState<'cash' | 'transfer'>('cash');
 
@@ -86,6 +86,7 @@ export function LedgerPage({
           (manualType === 'revenue' ? 'Bán hàng tại quán' : 'Chi mua hàng hóa'),
       });
       setShowManualModal(false);
+      setManualAmount('');
       setManualCounterparty('');
       onRefresh();
     } catch (err) {
@@ -670,6 +671,7 @@ export function LedgerPage({
                 required
                 min={1000}
                 step={1000}
+                placeholder="Nhập số tiền (VNĐ)"
                 value={manualAmount}
                 onChange={(e) => setManualAmount(e.target.value)}
                 className="mt-1 font-mono text-base font-bold text-[#2E2396] dark:text-indigo-300"
@@ -684,7 +686,7 @@ export function LedgerPage({
                 type="text"
                 value={manualCounterparty}
                 onChange={(e) => setManualCounterparty(e.target.value)}
-                placeholder="Ví dụ: Bán 15 tô mì Quảng buổi trưa..."
+                placeholder="Nhập tên khách hàng, nhà cung cấp hoặc nội dung..."
                 className="mt-1"
               />
             </div>

@@ -95,11 +95,10 @@ export function AgentCopilotModal({
         <DialogHeader className="border-b border-border pb-3">
           <DialogTitle className="flex items-center gap-2 text-lg font-bold text-foreground">
             <AppIcon name="psychology" className="text-xl text-[#2E2396] dark:text-indigo-400" />
-            Hỏi đáp &amp; Điều phối Keiki AI Agent (Function Calling)
+            Trợ lý kế toán Keiki AI
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            Agent gọi công cụ truy vấn sổ cái, tính toán nghĩa vụ thuế và thực thi thao
-            tác gộp chứng từ có nhật ký kiểm toán.
+            Tra cứu nhanh sổ thu chi, tính thuế ước tính theo Thông tư 152 và hỗ trợ gộp chứng từ trùng có lưu vết kiểm toán.
           </DialogDescription>
         </DialogHeader>
 
@@ -138,7 +137,7 @@ export function AgentCopilotModal({
                   <div className="mt-2.5 space-y-1.5 border-t border-border/70 pt-2">
                     <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-muted-foreground">
                       <AppIcon name="terminal" className="text-xs text-[#0B6E54] dark:text-emerald-400" />
-                      <span>Công cụ Agent đã thực thi:</span>
+                      <span>Dữ liệu sổ sách đã đối chiếu:</span>
                       {turn.dataUpdated && (
                         <Badge variant="emerald" className="text-xs font-bold">
                           Đã cập nhật Sổ cái
@@ -196,7 +195,7 @@ export function AgentCopilotModal({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ví dụ: Tuần này chi gì nhiều nhất? Hoặc: gộp chứng từ trùng..."
+            placeholder="Nhập câu hỏi về doanh thu, chi phí, thuế hoặc chứng từ..."
             disabled={busy}
             className="flex-1"
           />
