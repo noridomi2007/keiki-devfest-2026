@@ -23,12 +23,15 @@ declare global {
             client_id: string;
             scope: string;
             callback: (resp: { access_token?: string; error?: string }) => void;
-          }) => { requestAccessToken: () => void };
+          }) => { requestAccessToken: (overrideConfig?: { prompt?: string }) => void };
         };
       };
     };
   }
 }
+
+export const DEFAULT_GOOGLE_CLIENT_ID =
+  '407438910099-fbr88s4baevcju84kqumkt9mkks9v60h.apps.googleusercontent.com';
 
 interface AuthPanelProps {
   onLoginSuccess: (payload: HouseholdLoginPayload, welcomeMsg: string) => void;
@@ -54,21 +57,23 @@ export function AuthPanel({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [googleClientId, setGoogleClientId] = useState('');
+  const [googleClientId, setGoogleClientId] = useState(DEFAULT_GOOGLE_CLIENT_ID);
   const [showGoogleModal, setShowGoogleModal] = useState(false);
-  const [clientIdInput, setClientIdInput] = useState('');
+  const [clientIdInput, setClientIdInput] = useState(DEFAULT_GOOGLE_CLIENT_ID);
 
   useEffect(() => {
     setAuthMode(initialMode);
   }, [initialMode]);
 
   useEffect(() => {
+    ensureGoogleScriptLoaded();
     api
       .getSettingsStatus()
       .then((st) => {
-        if (st.google_client_id) {
-          setGoogleClientId(st.google_client_id);
-          setClientIdInput(st.google_client_id);
+        const cid = (st.google_client_id || '').trim();
+        if (cid) {
+          setGoogleClientId(cid);
+          setClientIdInput(cid);
         }
       })
       .catch(() => {});
@@ -176,9 +181,9 @@ export function AuthPanel({
     });
   };
 
-  const launchRealGooglePopup = async (activeClientId: string) => {
+  const launchRealGooglePopup = (activeClientId: string) => {
     setErrorMsg(null);
-    const trimmedId = activeClientId.trim();
+    const trimmedId = (activeClientId || DEFAULT_GOOGLE_CLIENT_ID).trim();
 
     if (!trimmedId.endsWith('.apps.googleusercontent.com')) {
       setErrorMsg(
@@ -188,80 +193,103 @@ export function AuthPanel({
       return;
     }
 
-    setLoading(true);
-    const ready = await ensureGoogleScriptLoaded();
-    setLoading(false);
+    const triggerTokenRequest = (
+      oauth2: NonNullable<NonNullable<NonNullable<Window['google']>['accounts']>['oauth2']>
+    ) => {
+      try {
+        const tokenClient = oauth2.initTokenClient({
+          client_id: trimmedId,
+          scope: 'openid email profile',
+          callback: async (tokenResponse) => {
+            if (tokenResponse.error || !tokenResponse.access_token) {
+              if (tokenResponse.error === 'popup_closed_by_user') {
+                return;
+              }
+              if (tokenResponse.error === 'popup_failed_to_open') {
+                setErrorMsg(
+                  'Cửa sổ Google đăng nhập bị trình duyệt chặn (Popup blocked). Vui lòng cho phép popup để tiếp tục.'
+                );
+                return;
+              }
+              setErrorMsg(`Google OAuth báo lỗi: ${tokenResponse.error || 'Đã hủy đăng nhập'}`);
+              return;
+            }
+            setLoading(true);
+            try {
+              const res = await api.loginWithGoogle({
+                access_token: tokenResponse.access_token,
+                shop_name: shopName || 'Hộ kinh doanh (Google)',
+                tax_code: taxCode || '',
+                address: address || 'TP. Hồ Chí Minh, Việt Nam',
+              });
+              setShowGoogleModal(false);
+              onLoginSuccess(
+                {
+                  owner: res.household?.owner || ownerName,
+                  name: res.household?.name || shopName,
+                  phone,
+                  tax_code: res.household?.tax_code || taxCode,
+                  address: res.household?.address || address,
+                  email: res.household?.email,
+                  picture: res.household?.picture,
+                  auth_method: 'google',
+                },
+                res.message
+              );
+            } catch (err) {
+              setErrorMsg(err instanceof Error ? err.message : 'Xác thực Google thất bại.');
+            } finally {
+              setLoading(false);
+            }
+          },
+        });
+
+        tokenClient.requestAccessToken({ prompt: 'select_account' });
+      } catch (err) {
+        console.error('Lỗi khi mở Google popup:', err);
+        setErrorMsg('Không thể khởi tạo cửa sổ Google. Vui lòng thử lại.');
+      }
+    };
 
     const oauth2 = window.google?.accounts?.oauth2;
-    if (!ready || !oauth2) {
-      setErrorMsg(
-        'Trình duyệt đang chặn hoặc chưa tải được Google Identity Services. Bạn có thể kiểm tra cài đặt Google OAuth bên dưới.'
-      );
-      setShowGoogleModal(true);
+    if (oauth2) {
+      // Synchronous execution in direct user event loop tick — bypasses popup blocker!
+      triggerTokenRequest(oauth2);
       return;
     }
 
-    const tokenClient = oauth2.initTokenClient({
-      client_id: trimmedId,
-      scope: 'openid email profile',
-      callback: async (tokenResponse) => {
-        if (tokenResponse.error || !tokenResponse.access_token) {
-          setErrorMsg(`Google OAuth báo lỗi: ${tokenResponse.error || 'Đã hủy đăng nhập'}`);
+    setLoading(true);
+    ensureGoogleScriptLoaded()
+      .then((ready) => {
+        setLoading(false);
+        const lazyOauth2 = window.google?.accounts?.oauth2;
+        if (!ready || !lazyOauth2) {
+          setErrorMsg(
+            'Trình duyệt đang chặn hoặc chưa tải được Google Identity Services. Bạn có thể kiểm tra cài đặt Google OAuth bên dưới.'
+          );
+          setShowGoogleModal(true);
           return;
         }
-        setLoading(true);
-        try {
-          const res = await api.loginWithGoogle({
-            access_token: tokenResponse.access_token,
-            shop_name: shopName || 'Hộ kinh doanh (Google)',
-            tax_code: taxCode || '',
-            address: address || 'TP. Hồ Chí Minh, Việt Nam',
-          });
-          setShowGoogleModal(false);
-          onLoginSuccess(
-            {
-              owner: res.household?.owner || ownerName,
-              name: res.household?.name || shopName,
-              phone,
-              tax_code: res.household?.tax_code || taxCode,
-              address: res.household?.address || address,
-              email: res.household?.email,
-              picture: res.household?.picture,
-              auth_method: 'google',
-            },
-            res.message
-          );
-        } catch (err) {
-          setErrorMsg(err instanceof Error ? err.message : 'Xác thực Google thất bại.');
-        } finally {
-          setLoading(false);
-        }
-      },
-    });
-
-    tokenClient.requestAccessToken();
+        triggerTokenRequest(lazyOauth2);
+      })
+      .catch(() => {
+        setLoading(false);
+        setShowGoogleModal(true);
+      });
   };
 
   const handleGoogleButtonClick = () => {
-    if (googleClientId) {
-      launchRealGooglePopup(googleClientId);
-    } else {
-      setShowGoogleModal(true);
-    }
+    const activeId = (googleClientId || DEFAULT_GOOGLE_CLIENT_ID).trim();
+    launchRealGooglePopup(activeId);
   };
 
-  const handleSaveClientIdAndPopup = async (e: React.FormEvent) => {
+  const handleSaveClientIdAndPopup = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = clientIdInput.trim();
-    if (!cleaned) return;
+    const cleaned = (clientIdInput.trim() || DEFAULT_GOOGLE_CLIENT_ID).trim();
     setErrorMsg(null);
-    try {
-      await api.updateGoogleClientId(cleaned);
-    } catch {
-      // On locked production servers, still allow client-side popup with the entered Client ID
-    }
     setGoogleClientId(cleaned);
-    await launchRealGooglePopup(cleaned);
+    launchRealGooglePopup(cleaned);
+    api.updateGoogleClientId(cleaned).catch(() => {});
   };
 
   const formColumn = (
@@ -312,6 +340,18 @@ export function AuthPanel({
           </svg>
           <span>Tiếp tục với tài khoản Google</span>
         </Button>
+        <div className="flex justify-end pt-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setClientIdInput(googleClientId || DEFAULT_GOOGLE_CLIENT_ID);
+              setShowGoogleModal(true);
+            }}
+            className="cursor-pointer text-[11px] text-muted-foreground hover:text-[#2E2396] hover:underline dark:hover:text-indigo-300"
+          >
+            Tùy chỉnh Google Client ID
+          </button>
+        </div>
       </div>
 
       {errorMsg && (
@@ -563,10 +603,10 @@ export function AuthPanel({
                   type="text"
                   value={clientIdInput}
                   onChange={(e) => setClientIdInput(e.target.value)}
-                  placeholder="1234567890-abcdefg.apps.googleusercontent.com"
+                  placeholder={DEFAULT_GOOGLE_CLIENT_ID}
                   className="h-9 flex-1 bg-card font-mono text-xs"
                 />
-                <Button type="submit" size="sm" className="h-9 shrink-0 px-4 text-xs">
+                <Button type="submit" size="sm" className="h-9 shrink-0 px-4 text-xs font-bold">
                   Mở Popup Google
                 </Button>
               </div>

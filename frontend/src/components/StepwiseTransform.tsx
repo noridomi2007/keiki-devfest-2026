@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -68,10 +68,20 @@ const STAGES: TransformStage[] = [
 export function StepwiseTransform() {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [stageIdx, setStageIdx] = useState<number>(0);
+  const isDesktopScroll = useRef(false);
+
+  // Check if we're on desktop (lg+) and not in a mobile preview frame
+  const checkDesktop = useCallback(() => {
+    if (typeof window === 'undefined') return false;
+    if (window.innerWidth < 1024) return false;
+    if (document.querySelector('.mobile-preview-frame')) return false;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+    return true;
+  }, []);
 
   const { scrollYProgress } = useScroll({
     target: trackRef,
-    offset: ['start 20%', 'end 80%'],
+    offset: ['start start', 'end end'],
   });
 
   const smoothProgress = useSpring(scrollYProgress, {
@@ -81,14 +91,12 @@ export function StepwiseTransform() {
   });
 
   useMotionValueEvent(scrollYProgress, 'change', (latest) => {
-    if (
-      typeof window === 'undefined' ||
-      window.innerWidth < 1024 ||
-      document.querySelector('.mobile-preview-frame')
-    )
-      return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const nextIdx = Math.min(STAGES.length - 1, Math.max(0, Math.floor(latest * STAGES.length * 0.999)));
+    if (!checkDesktop()) return;
+    isDesktopScroll.current = true;
+    // Map scroll progress [0..1] evenly across all 4 stages
+    // We use a slightly narrowed range so the first and last stages get proper time
+    const adjusted = Math.max(0, Math.min(1, (latest - 0.05) / 0.9));
+    const nextIdx = Math.min(STAGES.length - 1, Math.floor(adjusted * STAGES.length));
     setStageIdx((prev) => (prev === nextIdx ? prev : nextIdx));
   });
 
@@ -96,20 +104,20 @@ export function StepwiseTransform() {
 
   const selectStage = (idx: number) => {
     setStageIdx(idx);
-    if (
-      typeof window === 'undefined' ||
-      window.innerWidth < 1024 ||
-      document.querySelector('.mobile-preview-frame')
-    )
-      return;
+    if (!checkDesktop()) return;
     const track = trackRef.current;
     if (!track) return;
     const rect = track.getBoundingClientRect();
     const docTop = rect.top + window.scrollY;
-    const scrollable = Math.max(1, track.offsetHeight - window.innerHeight * 0.6);
-    const ratio = idx / Math.max(1, STAGES.length - 1);
+    const trackHeight = track.offsetHeight;
+    const viewH = window.innerHeight;
+    // Total scrollable distance within the track
+    const scrollable = trackHeight - viewH;
+    // Map stage index to scroll position within the track
+    const ratio = idx / STAGES.length;
+    const targetScroll = docTop + ratio * scrollable + scrollable * 0.05;
     window.scrollTo({
-      top: Math.round(docTop - window.innerHeight * 0.14 + ratio * scrollable),
+      top: Math.round(targetScroll),
       behavior: 'smooth',
     });
   };
@@ -119,9 +127,12 @@ export function StepwiseTransform() {
     selectStage(nextIdx);
   };
 
+  // The track height determines how much scroll "distance" is consumed
+  // by cycling through the 4 stages before the page continues scrolling.
+  // 300vh = roughly 3 screen-heights of scrolling dedicated to cycling all 4 steps.
   return (
-    <div ref={trackRef} className="lg:relative lg:min-h-[210vh]">
-      <div className="lg:sticky lg:top-20">
+    <div ref={trackRef} className="lg:relative lg:min-h-[300vh]">
+      <div className="lg:sticky lg:top-16">
         <Card className="card-interactive min-w-0 gap-0 overflow-hidden border-[#2E2396]/15 py-0 shadow-md shadow-slate-900/5 dark:border-indigo-400/20">
           {/* Desktop Scroll-Driven GPU Progress Line */}
           <div className="relative h-1 w-full overflow-hidden bg-muted">
