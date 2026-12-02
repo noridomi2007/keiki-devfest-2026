@@ -3,11 +3,11 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 from agent.api import process_document
 from agent.schemas import AgentContext, AgentSettings, DocumentRef, Transaction
-from backend.app.config import settings
+from backend.app.core.config import settings
 from backend.app.models import JobEventRecord, JobRecord
 from backend.app.repositories.memory import MemoryRepo, repo
 
@@ -17,10 +17,12 @@ class JobRunner:
 
     MAX_STREAMS_PER_JOB = 10
     MAX_KEEPALIVE_ITERATIONS = 40
+    MAX_QUEUED_JOBS = 500
 
     def __init__(self, repository: MemoryRepo) -> None:
         self.repo = repository
         self._queues: dict[str, list[asyncio.Queue[JobEventRecord | None]]] = {}
+        self._tasks: set[asyncio.Task[Any]] = set()
 
     def _broadcast(self, job_id: str, event: JobEventRecord | None) -> None:
         for q in self._queues.get(job_id, []):
@@ -40,8 +42,17 @@ class JobRunner:
             events=[],
         )
         self.repo.save_job(job)
+        if len(self._queues) >= self.MAX_QUEUED_JOBS:
+            for old_id in list(self._queues.keys()):
+                old_job = self.repo.get_job(old_id)
+                if not old_job or (old_job.status in ("done", "error") and not self._queues.get(old_id)):
+                    self._queues.pop(old_id, None)
+                if len(self._queues) < self.MAX_QUEUED_JOBS:
+                    break
         self._queues[job_id] = []
-        asyncio.create_task(self._run_agent(job_id, doc_ref, household_id))
+        task = asyncio.create_task(self._run_agent(job_id, doc_ref, household_id))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
         return job
 
     async def _run_agent(

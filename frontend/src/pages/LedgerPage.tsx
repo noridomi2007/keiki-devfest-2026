@@ -17,8 +17,8 @@ import { api } from '../api/endpoints';
 import { OdometerNumber } from '../components/OdometerNumber';
 import { Stamp } from '../components/Stamp';
 import { vi } from '../i18n/vi';
-import type { Transaction } from '../types/contract';
-import { formatDateVi, formatVnd } from '../utils/money';
+import type { TaxGroupType, Transaction } from '../types/contract';
+import { formatDateVi, formatVnd, getLocalTodayIso } from '../utils/money';
 import { AppIcon } from '@/components/AppIcon';
 
 interface LedgerPageProps {
@@ -39,11 +39,13 @@ export function LedgerPage({
   const [showManualModal, setShowManualModal] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
   const [txActionError, setTxActionError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showItemDetails, setShowItemDetails] = useState(false);
 
   // Manual entry form state
-  const [manualDate, setManualDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [manualDate, setManualDate] = useState(() => getLocalTodayIso());
   const [manualType, setManualType] = useState<'revenue' | 'expense'>('revenue');
+  const [manualTaxGroup, setManualTaxGroup] = useState<TaxGroupType>('phan_phoi_hang_hoa');
   const [manualAmount, setManualAmount] = useState('500000');
   const [manualCounterparty, setManualCounterparty] = useState('');
   const [manualPayment, setManualPayment] = useState<'cash' | 'transfer'>('cash');
@@ -76,6 +78,7 @@ export function LedgerPage({
       await api.createManualTransaction({
         date: manualDate,
         type: manualType,
+        tax_group: manualType === 'revenue' ? manualTaxGroup : 'khong_tinh_thue',
         payment_method: manualPayment,
         amount_vnd: amt,
         counterparty:
@@ -94,6 +97,7 @@ export function LedgerPage({
     setTxActionError(null);
     try {
       await api.deleteTransaction(txId);
+      setConfirmDeleteId(null);
       setSelectedTx(null);
       onRefresh();
     } catch (err) {
@@ -186,26 +190,77 @@ export function LedgerPage({
         </div>
 
         <div className="divide-y divide-border">
-          {filtered.map((tx, idx) => {
+          {filtered.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2.5 px-6 py-12 text-center">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#2E2396]/10 text-[#2E2396] dark:bg-indigo-500/20 dark:text-indigo-300">
+                <AppIcon name="menu_book" className="text-2xl" />
+              </span>
+              <p className="text-sm font-bold text-foreground">
+                {transactions.length === 0
+                  ? 'Sổ kế toán chưa có giao dịch nào'
+                  : 'Không tìm thấy giao dịch khớp bộ lọc'}
+              </p>
+              <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+                {transactions.length === 0
+                  ? 'Cô/chú hãy chụp ảnh hóa đơn, dán ảnh VietQR, nói một câu hoặc bấm Ghi tay để bắt đầu lên sổ.'
+                  : 'Hãy xóa từ khóa tìm kiếm hoặc chuyển sang tab Tất cả để xem lại toàn bộ sổ.'}
+              </p>
+              {transactions.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setFilterType('all');
+                    setSearchQuery('');
+                  }}
+                >
+                  Xóa bộ lọc
+                </Button>
+              ) : (
+                <Button type="button" size="sm" onClick={() => setShowManualModal(true)}>
+                  <AppIcon name="edit_note" className="text-base" />
+                  Ghi tay giao dịch đầu tiên
+                </Button>
+              )}
+            </div>
+          ) : (
+            filtered.map((tx, idx) => {
             const isNeedsReview = tx.status === 'needs_review';
             const hasMergedDocs = tx.linked_document_ids && tx.linked_document_ids.length >= 2;
             const docCount = tx.linked_document_ids?.length || (tx.document_id ? 1 : 0);
+            const isVoiceOrText =
+              tx.document_mime?.startsWith('audio/') ||
+              tx.document_mime?.startsWith('text/') ||
+              Boolean(tx.transcript && !tx.document_mime?.startsWith('image/'));
+
+            const openRow = () => {
+              if (isNeedsReview) {
+                onSelectReviewItem();
+              } else {
+                setConfirmDeleteId(null);
+                setTxActionError(null);
+                setShowItemDetails(false);
+                setSelectedTx(tx);
+              }
+            };
 
             return (
               <motion.div
                 key={tx.id}
+                role="button"
+                tabIndex={0}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.25, delay: Math.min(idx * 0.035, 0.28), ease: [0.16, 1, 0.3, 1] }}
-                onClick={() => {
-                  if (isNeedsReview) {
-                    onSelectReviewItem();
-                  } else {
-                    setShowItemDetails(false);
-                    setSelectedTx(tx);
+                onClick={openRow}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openRow();
                   }
                 }}
-                className="group relative flex cursor-pointer flex-col gap-2.5 border-l-[3px] border-l-transparent px-4 py-3.5 transition-all hover:border-l-[#2E2396] hover:bg-[#2E2396]/[0.045] sm:flex-row sm:items-start sm:gap-3 dark:hover:border-l-indigo-400 dark:hover:bg-indigo-500/10"
+                className="group relative flex cursor-pointer flex-col gap-2.5 border-l-[3px] border-l-transparent px-4 py-3.5 transition-all hover:border-l-[#2E2396] hover:bg-[#2E2396]/[0.045] focus-visible:border-l-[#2E2396] focus-visible:bg-[#2E2396]/[0.045] sm:flex-row sm:items-start sm:gap-3 dark:hover:border-l-indigo-400 dark:hover:bg-indigo-500/10"
               >
                 {/* 1px Hairline Date Margin */}
                 <div className="flex items-center gap-2 sm:block sm:w-16 sm:shrink-0 sm:border-r sm:border-border sm:pr-2 sm:text-center">
@@ -248,8 +303,8 @@ export function LedgerPage({
 
                     {!hasMergedDocs && docCount === 1 && (
                       <Badge variant="outline" className="text-xs text-muted-foreground">
-                        <AppIcon name="image" className="text-xs" />
-                        Có ảnh gốc
+                        <AppIcon name={isVoiceOrText ? 'graphic_eq' : 'image'} className="text-xs" />
+                        {isVoiceOrText ? 'Ghi âm / Giọng nói' : 'Có ảnh gốc'}
                       </Badge>
                     )}
                   </div>
@@ -305,7 +360,8 @@ export function LedgerPage({
                 </div>
               </motion.div>
             );
-          })}
+          })
+          )}
         </div>
       </Card>
 
@@ -360,7 +416,29 @@ export function LedgerPage({
                         <div className="mb-1.5 font-mono text-xs font-bold text-[#2E2396] dark:text-indigo-300">
                           Chứng từ #{idx + 1} ({docId})
                         </div>
-                        {brokenDocIds[docId] ? (
+                        {selectedTx.document_mime?.startsWith('audio/') && docId === selectedTx.document_id ? (
+                          <div className="space-y-2 rounded-lg border border-border bg-card p-3">
+                            <audio
+                              controls
+                              preload="metadata"
+                              src={`/api/documents/${docId}/file`}
+                              className="w-full"
+                            />
+                            {selectedTx.transcript && (
+                              <p className="text-xs italic text-muted-foreground">
+                                "{selectedTx.transcript}"
+                              </p>
+                            )}
+                          </div>
+                        ) : (selectedTx.document_mime?.startsWith('text/') || (brokenDocIds[docId] && selectedTx.transcript)) ? (
+                          <div className="space-y-1.5 rounded-lg border border-[#2E2396]/20 bg-card p-4">
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-[#2E2396] dark:text-indigo-300">
+                              <AppIcon name="mic" className="text-sm" />
+                              <span>Nội dung lời nói ghi sổ</span>
+                            </div>
+                            <p className="text-xs italic text-foreground">"{selectedTx.transcript}"</p>
+                          </div>
+                        ) : brokenDocIds[docId] ? (
                           <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-4 py-8 text-center">
                             <AppIcon name="receipt_long" className="text-3xl text-[#2E2396] dark:text-indigo-400" />
                             <p className="text-xs font-bold text-foreground">
@@ -496,16 +574,42 @@ export function LedgerPage({
 
               <DialogFooter className="border-t border-border pt-3">
                 {selectedTx.status !== 'rejected' && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleSoftDeleteTx(selectedTx.id)}
-                    className="border-red-200 text-xs font-bold text-[#B91C1C] hover:bg-red-50 dark:border-red-500/35 dark:text-red-300 dark:hover:bg-red-950/60"
-                  >
-                    <AppIcon name="delete_forever" className="text-sm" />
-                    Xóa mềm (giữ vết kiểm toán)
-                  </Button>
+                  confirmDeleteId === selectedTx.id ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-[#B91C1C] dark:text-red-300">
+                        Xác nhận bỏ bút toán này?
+                      </span>
+                      <Button
+                        type="button"
+                        variant="destructive-solid"
+                        size="sm"
+                        onClick={() => handleSoftDeleteTx(selectedTx.id)}
+                        className="text-xs font-bold"
+                      >
+                        Đồng ý xóa mềm
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="text-xs font-bold"
+                      >
+                        Hủy
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setConfirmDeleteId(selectedTx.id)}
+                      className="border-red-200 text-xs font-bold text-[#B91C1C] hover:bg-red-50 dark:border-red-500/35 dark:text-red-300 dark:hover:bg-red-950/60"
+                    >
+                      <AppIcon name="delete_forever" className="text-sm" />
+                      Xóa mềm (giữ vết kiểm toán)
+                    </Button>
+                  )
                 )}
                 <Button
                   type="button"
@@ -585,19 +689,38 @@ export function LedgerPage({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-foreground">
-                Hình thức thanh toán
-              </label>
-              <select
-                value={manualPayment}
-                onChange={(e) => setManualPayment(e.target.value as 'cash' | 'transfer')}
-                className="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground"
-              >
-                <option value="cash">Tiền mặt</option>
-                <option value="transfer">Chuyển khoản / VietQR</option>
-              </select>
-            </div>
+              <div>
+                <label className="block text-xs font-bold text-foreground">
+                  Hình thức thanh toán
+                </label>
+                <select
+                  value={manualPayment}
+                  onChange={(e) => setManualPayment(e.target.value as 'cash' | 'transfer')}
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground"
+                >
+                  <option value="cash">Tiền mặt</option>
+                  <option value="transfer">Chuyển khoản / VietQR</option>
+                </select>
+              </div>
+
+              {manualType === 'revenue' && (
+                <div>
+                  <label className="block text-xs font-bold text-foreground">
+                    Nhóm ngành tính thuế (TT 152/2025)
+                  </label>
+                  <select
+                    value={manualTaxGroup}
+                    onChange={(e) => setManualTaxGroup(e.target.value as TaxGroupType)}
+                    className="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground"
+                  >
+                    <option value="phan_phoi_hang_hoa">{vi.taxGroupLabels.phan_phoi_hang_hoa}</option>
+                    <option value="san_xuat_van_tai_an_uong">{vi.taxGroupLabels.san_xuat_van_tai_an_uong}</option>
+                    <option value="dich_vu_xay_dung">{vi.taxGroupLabels.dich_vu_xay_dung}</option>
+                    <option value="cho_thue_tai_san">{vi.taxGroupLabels.cho_thue_tai_san}</option>
+                    <option value="kinh_doanh_khac">{vi.taxGroupLabels.kinh_doanh_khac}</option>
+                  </select>
+                </div>
+              )}
 
             {manualError && (
               <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C] dark:bg-red-950/50 dark:text-red-300">

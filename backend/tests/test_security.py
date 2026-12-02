@@ -1101,3 +1101,183 @@ def test_firestore_large_snapshot_chunking_roundtrip():
     assert len(reader_repo.transactions) == 300
     assert "txn_big_299" in reader_repo.transactions
     assert get_household_token_version("hh_chunk_1") >= expected_ver
+
+
+@pytest.mark.asyncio
+async def test_tunnel_privilege_guard_tax_regimes_agent_chat_safety_and_pillow_bomb():
+    import zlib
+    from datetime import datetime, timezone
+    from agent.schemas import AuditLogEntry, Transaction, Warning
+
+    rate_limiter.reset()
+    repo.reset_to_seed()
+    orig_cloud = settings.is_cloud_run
+    orig_admin = settings.admin_token
+    orig_trust = settings.trust_proxy_headers
+    try:
+        settings.is_cloud_run = False
+        settings.admin_token = ""
+        settings.trust_proxy_headers = False
+
+        # 1. PNG IHDR pixel-bomb (> 25M pixels) must be blocked by validate_file_security
+        ihdr_body = (
+            b"IHDR"
+            + (30000).to_bytes(4, "big")
+            + (30000).to_bytes(4, "big")
+            + b"\x08\x02\x00\x00\x00"
+        )
+        bomb_png = (
+            b"\x89PNG\r\n\x1a\n"
+            + (13).to_bytes(4, "big")
+            + ihdr_body
+            + zlib.crc32(ihdr_body).to_bytes(4, "big")
+            + b"\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        ok_bomb, err_bomb = validate_file_security(bomb_png, "image/png")
+        assert not ok_bomb
+        assert "Decompression Bomb" in err_bomb
+
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            r_reg = await client.post(
+                "/api/auth/register",
+                json={
+                    "phone": "0906123123",
+                    "password": "TunnelSafePassword!123",
+                    "owner": "Tunnel Owner",
+                    "name": "Tunnel Shop",
+                },
+            )
+            assert r_reg.status_code == 200
+            hid = r_reg.json()["household"]["id"]
+
+            # 2. Tunnel / Cloudflare visitors connecting over 127.0.0.1 must get 403 on secret mutations
+            r_cf_key = await client.post(
+                "/api/settings/apikey",
+                json={"gemini_api_key": "evil-tunnel-key"},
+                headers={"CF-Connecting-IP": "203.0.113.9"},
+            )
+            assert r_cf_key.status_code == 403
+            assert r_cf_key.json()["error"]["code"] == "FORBIDDEN_IN_PRODUCTION"
+
+            r_host_cid = await client.post(
+                "/api/settings/google-client-id",
+                json={"google_client_id": "evil.apps.googleusercontent.com"},
+                headers={"Host": "demo.trycloudflare.com"},
+            )
+            assert r_host_cid.status_code == 403
+            assert r_host_cid.json()["error"]["code"] == "FORBIDDEN_IN_PRODUCTION"
+
+            # 3. Report calendar bounds (Feb 2026 -> 2026-02-28) & under_500m 0 VND tax
+            await client.patch(
+                "/api/household/profile",
+                json={
+                    "name": "Quán Nhỏ",
+                    "owner": "Tunnel Owner",
+                    "revenue_tier": "under_500m",
+                    "tax_method": "percentage_revenue",
+                },
+            )
+            r_feb_create = await client.post(
+                "/api/transactions",
+                json={
+                    "date": "2026-02-15",
+                    "type": "revenue",
+                    "tax_group": "phan_phoi_hang_hoa",
+                    "payment_method": "cash",
+                    "amount_vnd": 10_000_000,
+                    "counterparty": "Đại lý Minh Phát",
+                },
+            )
+            assert r_feb_create.status_code == 201
+            assert r_feb_create.json()["tax_group"] == "phan_phoi_hang_hoa"
+
+            r_rep_exempt = await client.get("/api/report?period=month&anchor=2026-02-15")
+            assert r_rep_exempt.status_code == 200
+            rep_ex = r_rep_exempt.json()
+            assert rep_ex["period"]["to"] == "2026-02-28"
+            assert rep_ex["totals"]["estimated_tax_vnd"] == 0
+
+            # 4. net_income method: 10M revenue (1% VAT = 100k) - 6M expense = 4M profit (15% PIT = 600k) -> 700k tax
+            await client.patch(
+                "/api/household/profile",
+                json={
+                    "name": "Quán Lớn",
+                    "owner": "Tunnel Owner",
+                    "revenue_tier": "500m_to_3b",
+                    "tax_method": "net_income",
+                },
+            )
+            await client.post(
+                "/api/transactions",
+                json={
+                    "date": "2026-02-16",
+                    "type": "expense",
+                    "payment_method": "cash",
+                    "amount_vnd": 6_000_000,
+                    "counterparty": "Nhà cung cấp Sỉ",
+                },
+            )
+            r_rep_net = await client.get("/api/report?period=month&anchor=2026-02-15")
+            assert r_rep_net.status_code == 200
+            assert r_rep_net.json()["totals"]["estimated_tax_vnd"] == 700_000
+
+            # 5. Agent chat must NOT mutate ledger on benign "tra gop" or "cho gop" questions
+            now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            repo.save_transaction(
+                Transaction(
+                    id="txn_orig_safe",
+                    household_id=hid,
+                    document_id="doc_orig_safe",
+                    linked_document_ids=["doc_orig_safe"],
+                    date="2026-02-15",
+                    type="expense",
+                    amount_vnd=500000,
+                    counterparty="NCC An Toàn",
+                    status="recorded",
+                    audit_log=[AuditLogEntry(timestamp=now_iso, action="created", actor="Agent", summary="Init")],
+                    created_at=now_iso,
+                    updated_at=now_iso,
+                )
+            )
+            repo.save_transaction(
+                Transaction(
+                    id="txn_dup_safe",
+                    household_id=hid,
+                    document_id="doc_dup_safe",
+                    linked_document_ids=["doc_dup_safe"],
+                    duplicate_of_id="txn_orig_safe",
+                    date="2026-02-15",
+                    type="expense",
+                    amount_vnd=500000,
+                    counterparty="NCC An Toàn",
+                    status="needs_review",
+                    warnings=[Warning(code="CROSS_DUPLICATE", severity="high", message="Trùng")],
+                    audit_log=[],
+                    created_at=now_iso,
+                    updated_at=now_iso,
+                )
+            )
+            for benign_msg in ("Mua xe trả góp hạch toán thế nào?", "Hóa đơn khác nhau, chớ gộp"):
+                r_chat = await client.post(
+                    "/api/agent/chat",
+                    json={"message": benign_msg, "month": "2026-02"},
+                )
+                assert r_chat.status_code == 200
+                assert r_chat.json()["data_updated"] is False
+                assert repo.get_transaction("txn_dup_safe").status == "needs_review"
+
+            # 6. iOS/mobile audio/x-m4a with ftyp header must be accepted (201)
+            m4a_stub = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00M4A mp42"
+            r_m4a = await client.post(
+                "/api/documents",
+                files={"file": ("voice_ios.m4a", m4a_stub, "audio/x-m4a")},
+                data={"kind": "audio"},
+            )
+            assert r_m4a.status_code == 201
+    finally:
+        settings.is_cloud_run = orig_cloud
+        settings.admin_token = orig_admin
+        settings.trust_proxy_headers = orig_trust
+        rate_limiter.reset()
+        repo.reset_to_seed()

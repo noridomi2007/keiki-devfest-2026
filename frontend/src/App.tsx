@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,32 +11,70 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { api, type HouseholdLoginPayload } from './api/endpoints';
 import { useTheme } from './hooks/useTheme';
-import { AgentCopilotModal } from './components/AgentCopilotModal';
-import { HouseholdProfileModal } from './components/HouseholdProfileModal';
 import { KeikiMark } from './components/KeikiMark';
-import { MobileConnectModal } from './components/MobileConnectModal';
 import { vi } from './i18n/vi';
 import { AddPage } from './pages/AddPage';
-import { LandingPage } from './pages/LandingPage';
 import { LedgerPage } from './pages/LedgerPage';
-import { LoginPage } from './pages/LoginPage';
-import { ReportPage } from './pages/ReportPage';
-import { ReviewPage } from './pages/ReviewPage';
 import './styles/editorial.css';
 import type { SettingsStatus, Transaction } from './types/contract';
+import { getLocalMonthIso } from './utils/money';
 import { stopSpeakingVietnamese } from './utils/speech';
 import { AppIcon } from '@/components/AppIcon';
 
+const LandingPage = lazy(() =>
+  import('./pages/LandingPage').then((m) => ({ default: m.LandingPage }))
+);
+const LoginPage = lazy(() =>
+  import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const ReviewPage = lazy(() =>
+  import('./pages/ReviewPage').then((m) => ({ default: m.ReviewPage }))
+);
+const ReportPage = lazy(() =>
+  import('./pages/ReportPage').then((m) => ({ default: m.ReportPage }))
+);
+const AgentCopilotModal = lazy(() =>
+  import('./components/AgentCopilotModal').then((m) => ({ default: m.AgentCopilotModal }))
+);
+const HouseholdProfileModal = lazy(() =>
+  import('./components/HouseholdProfileModal').then((m) => ({ default: m.HouseholdProfileModal }))
+);
+const MobileConnectModal = lazy(() =>
+  import('./components/MobileConnectModal').then((m) => ({ default: m.MobileConnectModal }))
+);
+
+function ViewFallback() {
+  return (
+    <div className="mx-auto w-full max-w-4xl space-y-4 p-6">
+      <Skeleton className="h-8 w-56" />
+      <Skeleton className="h-36 w-full rounded-2xl" />
+      <Skeleton className="h-36 w-full rounded-2xl" />
+    </div>
+  );
+}
+
 type ActiveTab = 'add' | 'ledger' | 'review' | 'report';
 
+function readInitialHash(): { unauthView: 'landing' | 'login'; activeTab: ActiveTab } {
+  if (typeof window === 'undefined') return { unauthView: 'landing', activeTab: 'ledger' };
+  const h = window.location.hash.replace(/^#/, '').toLowerCase();
+  if (h === 'login' || h === 'register') return { unauthView: 'login', activeTab: 'ledger' };
+  if (h === 'add' || h === 'ledger' || h === 'review' || h === 'report') {
+    return { unauthView: 'landing', activeTab: h as ActiveTab };
+  }
+  return { unauthView: 'landing', activeTab: 'ledger' };
+}
+
 export function App() {
+  const initialHash = readInitialHash();
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
-  const [unauthView, setUnauthView] = useState<'landing' | 'login'>('landing');
+  const [unauthView, setUnauthView] = useState<'landing' | 'login'>(initialHash.unauthView);
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
-  const [activeTab, setActiveTab] = useState<ActiveTab>('ledger');
+  const [activeTab, setActiveTabState] = useState<ActiveTab>(initialHash.activeTab);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus | null>(null);
   const { isDark, toggleTheme, largeText, toggleLargeText } = useTheme();
@@ -45,17 +83,59 @@ export function App() {
   const [showAgentModal, setShowAgentModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [mobilePreview, setMobilePreview] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [activeMonth, setActiveMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [activeMonth, setActiveMonth] = useState(() => getLocalMonthIso());
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [apiModelInput, setApiModelInput] = useState('gemini-3.1-flash-lite');
   const [apiBusy, setApiBusy] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
+  const setActiveTab = useCallback((nextTab: ActiveTab) => {
+    stopSpeakingVietnamese();
+    setActiveTabState(nextTab);
+    if (typeof window !== 'undefined' && window.location.hash !== `#${nextTab}`) {
+      try {
+        window.history.pushState(null, '', `#${nextTab}`);
+      } catch {
+        // ignore history error
+      }
+    }
+  }, []);
+
+  const navigateUnauthView = useCallback((nextView: 'landing' | 'login') => {
+    setUnauthView(nextView);
+    if (typeof window !== 'undefined') {
+      const targetHash = nextView === 'login' ? '#login' : '#landing';
+      if (window.location.hash !== targetHash) {
+        try {
+          window.history.pushState(null, '', targetHash);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const h = window.location.hash.replace(/^#/, '').toLowerCase();
+      if (!isLoggedIn) {
+        setUnauthView(h === 'login' || h === 'register' ? 'login' : 'landing');
+      } else if (h === 'add' || h === 'ledger' || h === 'review' || h === 'report') {
+        stopSpeakingVietnamese();
+        setActiveTabState(h as ActiveTab);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [isLoggedIn]);
+
   const loadData = useCallback(async (forceFetchTransactions = false) => {
     try {
       const stRes = await api.getSettingsStatus();
       setSettingsStatus(stRes);
+      setAvatarError(false);
       if (stRes.gemini_model) {
         setApiModelInput(stRes.gemini_model);
       }
@@ -63,11 +143,31 @@ export function App() {
         setIsLoggedIn(true);
         const txRes = await api.listTransactions();
         setTransactions(txRes.items);
+        return txRes.items;
       }
     } catch {
       // ignore initial fetch error
     }
+    return null;
   }, []);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      if (!isLoggedIn) return;
+      stopSpeakingVietnamese();
+      setIsLoggedIn(false);
+      setSettingsStatus(null);
+      setTransactions([]);
+      setApiKeyInput('');
+      setShowAgentModal(false);
+      setShowProfileModal(false);
+      setShowApiModal(false);
+      navigateUnauthView('login');
+      setStatusBanner('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+    };
+    window.addEventListener('keiki:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('keiki:unauthorized', onUnauthorized);
+  }, [isLoggedIn, navigateUnauthView]);
 
   const handleSaveApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,9 +212,17 @@ export function App() {
   const lanUrls = settingsStatus?.lan_urls || [];
 
   const handleLoginSuccess = async (_payload: HouseholdLoginPayload, welcomeMsg: string) => {
+    setSettingsStatus(null);
+    setTransactions([]);
+    setAvatarError(false);
     setIsLoggedIn(true);
     setStatusBanner(welcomeMsg);
-    await loadData(true);
+    const items = await loadData(true);
+    if (items && items.length === 0 && typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setActiveTab('add');
+    } else if (typeof window !== 'undefined') {
+      setActiveTab(activeTab);
+    }
     setTimeout(() => setStatusBanner(null), 4000);
   };
 
@@ -126,42 +234,49 @@ export function App() {
       // ignore logout error
     }
     setIsLoggedIn(false);
-    setUnauthView('landing');
+    navigateUnauthView('landing');
+    setSettingsStatus(null);
     setTransactions([]);
+    setApiKeyInput('');
+    setShowAgentModal(false);
+    setShowProfileModal(false);
+    setShowApiModal(false);
   };
 
   const hh = settingsStatus?.household;
 
   const content = !isLoggedIn ? (
-    unauthView === 'landing' ? (
-      <LandingPage
-        isDark={isDark}
-        onToggleTheme={toggleTheme}
-        largeText={largeText}
-        onToggleLargeText={toggleLargeText}
-        onOpenMobileModal={() => setShowMobileModal(true)}
-        onNavigateLogin={(mode = 'login') => {
-          setAuthInitialMode(mode);
-          setUnauthView('login');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        onLoginSuccess={handleLoginSuccess}
-      />
-    ) : (
-      <LoginPage
-        isDark={isDark}
-        onToggleTheme={toggleTheme}
-        largeText={largeText}
-        onToggleLargeText={toggleLargeText}
-        onOpenMobileModal={() => setShowMobileModal(true)}
-        onBackToLanding={() => {
-          setUnauthView('landing');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        initialMode={authInitialMode}
-        onLoginSuccess={handleLoginSuccess}
-      />
-    )
+    <Suspense fallback={<ViewFallback />}>
+      {unauthView === 'landing' ? (
+        <LandingPage
+          isDark={isDark}
+          onToggleTheme={toggleTheme}
+          largeText={largeText}
+          onToggleLargeText={toggleLargeText}
+          onOpenMobileModal={() => setShowMobileModal(true)}
+          onNavigateLogin={(mode = 'login') => {
+            setAuthInitialMode(mode);
+            navigateUnauthView('login');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onLoginSuccess={handleLoginSuccess}
+        />
+      ) : (
+        <LoginPage
+          isDark={isDark}
+          onToggleTheme={toggleTheme}
+          largeText={largeText}
+          onToggleLargeText={toggleLargeText}
+          onOpenMobileModal={() => setShowMobileModal(true)}
+          onBackToLanding={() => {
+            navigateUnauthView('landing');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          initialMode={authInitialMode}
+          onLoginSuccess={handleLoginSuccess}
+        />
+      )}
+    </Suspense>
   ) : (
     <TooltipProvider>
       <div
@@ -173,10 +288,12 @@ export function App() {
         <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3">
             <div className="flex w-full min-w-0 items-center gap-2.5 sm:w-auto sm:flex-1">
-              {hh?.picture ? (
+              {hh?.picture && !avatarError ? (
                 <img
                   src={hh.picture}
                   alt={hh.owner || 'Avatar'}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarError(true)}
                   className="h-10 w-10 shrink-0 rounded-xl border border-[#2E2396] object-cover shadow-xs sm:h-11 sm:w-11 dark:border-indigo-400"
                 />
               ) : (
@@ -289,6 +406,7 @@ export function App() {
                 size="sm"
                 variant={isDark ? 'default' : 'outline'}
                 onClick={toggleTheme}
+                aria-pressed={isDark}
                 aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
                 title={isDark ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối'}
                 className="h-9 px-2.5 text-xs font-bold"
@@ -304,6 +422,8 @@ export function App() {
                 size="sm"
                 variant={largeText ? 'default' : 'outline'}
                 onClick={toggleLargeText}
+                aria-pressed={largeText}
+                aria-label="Bật hoặc tắt chữ to dễ đọc"
                 title={vi.actions.largeText}
                 className="h-9 px-2.5 text-xs font-bold"
               >
@@ -360,7 +480,10 @@ export function App() {
                       <AppIcon name={icon} className="text-lg" />
                       <span>{label}</span>
                       {badge > 0 && (
-                        <Badge variant="destructive" className="ml-0.5 bg-[#B91C1C] text-white">
+                        <Badge
+                          variant="destructive"
+                          className="ml-0.5 bg-[#B91C1C] text-white dark:bg-red-600 dark:text-white"
+                        >
                           {badge}
                         </Badge>
                       )}
@@ -416,10 +539,14 @@ export function App() {
                   />
                 )}
                 {activeTab === 'review' && (
-                  <ReviewPage allTransactions={transactions} onUpdated={loadData} />
+                  <Suspense fallback={<ViewFallback />}>
+                    <ReviewPage allTransactions={transactions} onUpdated={loadData} />
+                  </Suspense>
                 )}
                 {activeTab === 'report' && (
-                  <ReportPage month={activeMonth} onMonthChange={setActiveMonth} />
+                  <Suspense fallback={<ViewFallback />}>
+                    <ReportPage month={activeMonth} onMonthChange={setActiveMonth} />
+                  </Suspense>
                 )}
               </motion.div>
             </AnimatePresence>
@@ -458,10 +585,14 @@ export function App() {
                       />
                     )}
                     {activeTab === 'review' && (
-                      <ReviewPage allTransactions={transactions} onUpdated={loadData} />
+                      <Suspense fallback={<ViewFallback />}>
+                        <ReviewPage allTransactions={transactions} onUpdated={loadData} />
+                      </Suspense>
                     )}
                     {activeTab === 'report' && (
-                      <ReportPage month={activeMonth} onMonthChange={setActiveMonth} />
+                      <Suspense fallback={<ViewFallback />}>
+                        <ReportPage month={activeMonth} onMonthChange={setActiveMonth} />
+                      </Suspense>
                     )}
                   </motion.div>
                 </AnimatePresence>
@@ -477,6 +608,7 @@ export function App() {
 
         {/* Mobile Bottom Tab Bar */}
         <nav
+          aria-label="Điều hướng chính trên điện thoại"
           className={`${
             mobilePreview
               ? 'sticky right-0 bottom-0 left-0 z-40 grid w-full grid-cols-4 border-t border-border bg-card pb-safe'
@@ -511,7 +643,7 @@ export function App() {
                 />
               )}
               {badge > 0 && (
-                <span className="absolute top-1.5 right-3 rounded-full bg-[#B91C1C] px-1.5 py-0.2 text-xs font-extrabold text-white">
+                <span className="absolute top-1.5 right-3 rounded-full bg-[#B91C1C] px-1.5 py-0.5 text-xs font-extrabold text-white">
                   {badge}
                 </span>
               )}
@@ -564,35 +696,49 @@ export function App() {
       )}
 
       {/* Mobile Connect & QR Code Modal */}
-      <MobileConnectModal
-        open={showMobileModal}
-        onClose={() => setShowMobileModal(false)}
-        lanUrls={lanUrls}
-        mobilePreview={mobilePreview}
-        onToggleMobilePreview={() => {
-          setMobilePreview((v) => {
-            const next = !v;
-            if (next) setActiveTab('add');
-            return next;
-          });
-        }}
-      />
+      {showMobileModal && (
+        <Suspense fallback={null}>
+          <MobileConnectModal
+            open={showMobileModal}
+            onClose={() => setShowMobileModal(false)}
+            lanUrls={lanUrls}
+            mobilePreview={mobilePreview}
+            onToggleMobilePreview={() => {
+              setMobilePreview((v) => {
+                const next = !v;
+                if (next) setActiveTab('add');
+                return next;
+              });
+            }}
+          />
+        </Suspense>
+      )}
 
-      {/* AI Agent Copilot (Function Calling) Modal */}
-      <AgentCopilotModal
-        open={showAgentModal}
-        onOpenChange={setShowAgentModal}
-        month={activeMonth}
-        onDataChanged={() => void loadData()}
-      />
+      {/* AI Agent Copilot (Function Calling) Modal — mounted only while authenticated and keyed per household */}
+      {isLoggedIn && (
+        <Suspense fallback={null}>
+          <AgentCopilotModal
+            key={hh?.id || 'anon'}
+            open={showAgentModal}
+            onOpenChange={setShowAgentModal}
+            month={activeMonth}
+            onDataChanged={() => void loadData()}
+          />
+        </Suspense>
+      )}
 
       {/* Household Profile & Data Portability Modal */}
-      <HouseholdProfileModal
-        open={showProfileModal}
-        onOpenChange={setShowProfileModal}
-        household={hh}
-        onSaved={() => void loadData()}
-      />
+      {isLoggedIn && (
+        <Suspense fallback={null}>
+          <HouseholdProfileModal
+            key={hh?.id || 'anon'}
+            open={showProfileModal}
+            onOpenChange={setShowProfileModal}
+            household={hh}
+            onSaved={() => void loadData()}
+          />
+        </Suspense>
+      )}
 
       {/* Google Gemini API Key Configuration Modal */}
       <Dialog open={showApiModal} onOpenChange={setShowApiModal}>

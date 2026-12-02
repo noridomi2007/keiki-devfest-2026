@@ -18,7 +18,7 @@ import { api } from '../api/endpoints';
 import { OdometerNumber } from '../components/OdometerNumber';
 import { vi } from '../i18n/vi';
 import type { ReportResponse } from '../types/contract';
-import { formatVnd } from '../utils/money';
+import { formatVnd, getLocalMonthIso } from '../utils/money';
 import { speakVietnamese } from '../utils/speech';
 import { AppIcon } from '@/components/AppIcon';
 
@@ -29,21 +29,27 @@ interface ReportPageProps {
 
 export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPageProps = {}) {
   const [report, setReport] = useState<ReportResponse | null>(null);
-  const [internalMonth, setInternalMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [internalMonth, setInternalMonth] = useState(() => getLocalMonthIso());
   const month = controlledMonth ?? internalMonth;
   const setMonth = (nextMonth: string) => {
     setInternalMonth(nextMonth);
     onMonthChange?.(nextMonth);
   };
   const [loading, setLoading] = useState(true);
+  const [reportError, setReportError] = useState<string | null>(null);
   const [lockBusy, setLockBusy] = useState(false);
   const [lockError, setLockError] = useState<string | null>(null);
 
   const loadReport = async (targetMonth: string, isMounted = () => true) => {
     setLoading(true);
+    setReportError(null);
     try {
       const res = await api.getReport(targetMonth);
       if (isMounted()) setReport(res);
+    } catch (err) {
+      if (isMounted()) {
+        setReportError(err instanceof Error ? err.message : 'Không thể tải báo cáo tài chính.');
+      }
     } finally {
       if (isMounted()) setLoading(false);
     }
@@ -76,7 +82,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
     }
   };
 
-  if (loading || !report) {
+  if (loading) {
     return (
       <div className="space-y-5">
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -98,6 +104,28 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
           <Skeleton className="h-36 w-full" />
         </Card>
       </div>
+    );
+  }
+
+  if (!report) {
+    return (
+      <Card className="space-y-3 p-6 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-[#B91C1C] dark:bg-red-950/50 dark:text-red-300">
+          <AppIcon name="warning" className="text-2xl" />
+        </div>
+        <h3 className="font-heading text-base font-bold text-foreground">
+          Không tải được báo cáo kỳ {month}
+        </h3>
+        <p className="text-xs text-muted-foreground">
+          {reportError || 'Vui lòng kiểm tra kết nối mạng hoặc thử tải lại.'}
+        </p>
+        <div>
+          <Button type="button" size="sm" onClick={() => void loadReport(month)}>
+            <AppIcon name="refresh" className="text-base" />
+            Thử tải lại
+          </Button>
+        </div>
+      </Card>
     );
   }
 
@@ -309,7 +337,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
 
         <div className="flex flex-wrap gap-3">
           <a
-            href={`/api/export?month=${month}&evidence=false`}
+            href={`/api/export?month=${encodeURIComponent(month)}&evidence=false`}
             download
             className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#2E2396] px-5 text-sm font-bold text-white shadow-xs transition hover:bg-[#231978] dark:bg-indigo-600 dark:hover:bg-indigo-500"
           >
@@ -318,7 +346,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
           </a>
 
           <a
-            href={`/api/export?month=${month}&evidence=true`}
+            href={`/api/export?month=${encodeURIComponent(month)}&evidence=true`}
             download
             className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#0B6E54]/40 bg-emerald-50 px-5 text-sm font-bold text-[#0B6E54] transition hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/55 dark:text-emerald-300 dark:hover:bg-emerald-950/85"
           >
@@ -378,7 +406,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
                 <div className="font-bold text-foreground">Bộ sổ áp dụng theo nhóm doanh thu:</div>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {th.recommended_books.map((book) => (
-                    <Badge key={book} variant="outline" className="bg-card font-mono text-[11px]">
+                    <Badge key={book} variant="outline" className="bg-card font-mono text-xs">
                       {book}
                     </Badge>
                   ))}
@@ -526,31 +554,31 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <div className="rounded-xl bg-muted/55 p-3">
-              <div className="text-[11px] font-medium text-muted-foreground">Đúng số tiền</div>
+              <div className="text-xs font-medium text-muted-foreground">Đúng số tiền</div>
               <div className="mt-0.5 font-mono text-lg font-extrabold text-[#0B6E54] tabular-nums dark:text-emerald-400">
                 {report.eval_benchmark.amount_accuracy_pct}%
               </div>
             </div>
             <div className="rounded-xl bg-muted/55 p-3">
-              <div className="text-[11px] font-medium text-muted-foreground">Đúng ngày CT</div>
+              <div className="text-xs font-medium text-muted-foreground">Đúng ngày CT</div>
               <div className="mt-0.5 font-mono text-lg font-extrabold text-[#0B6E54] tabular-nums dark:text-emerald-400">
                 {report.eval_benchmark.date_accuracy_pct}%
               </div>
             </div>
             <div className="rounded-xl bg-muted/55 p-3">
-              <div className="text-[11px] font-medium text-muted-foreground">Tự ghi chính xác</div>
+              <div className="text-xs font-medium text-muted-foreground">Tự ghi chính xác</div>
               <div className="mt-0.5 font-mono text-lg font-extrabold text-[#2E2396] tabular-nums dark:text-indigo-300">
                 {report.eval_benchmark.auto_record_precision_pct}%
               </div>
             </div>
             <div className="rounded-xl bg-muted/55 p-3">
-              <div className="text-[11px] font-medium text-muted-foreground">Bắt trùng VietQR</div>
+              <div className="text-xs font-medium text-muted-foreground">Bắt trùng VietQR</div>
               <div className="mt-0.5 font-mono text-lg font-extrabold text-[#2E2396] tabular-nums dark:text-indigo-300">
                 {report.eval_benchmark.cross_duplicate_recall_pct}%
               </div>
             </div>
             <div className="col-span-2 rounded-xl bg-muted/55 p-3 sm:col-span-1">
-              <div className="text-[11px] font-medium text-muted-foreground">Đúng quyết định</div>
+              <div className="text-xs font-medium text-muted-foreground">Đúng quyết định</div>
               <div className="mt-0.5 font-mono text-lg font-extrabold text-[#0B6E54] tabular-nums dark:text-emerald-400">
                 {report.eval_benchmark.decision_accuracy_pct}%
               </div>

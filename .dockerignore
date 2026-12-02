@@ -11,6 +11,14 @@
 !**/.env.example
 *service-account*.json
 *credentials*.json
+*.pem
+*.key
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+*.log
+*.tmp
 frontend/node_modules/
 frontend/dist/
 frontend/tsconfig.tsbuildinfo

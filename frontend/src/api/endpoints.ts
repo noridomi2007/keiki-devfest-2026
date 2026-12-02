@@ -9,6 +9,8 @@ import type {
   Transaction,
 } from '../types/contract';
 
+import { getLocalMonthIso } from '../utils/money';
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const defaultHeaders: HeadersInit | undefined =
     typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : undefined;
@@ -21,6 +23,9 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith('/api/auth/') && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('keiki:unauthorized'));
+    }
     let msg = `Lỗi kết nối (${res.status})`;
     try {
       const errBody = await res.json();
@@ -161,6 +166,7 @@ export const api = {
     date: string;
     type: 'revenue' | 'expense';
     category?: string;
+    tax_group?: string;
     payment_method?: 'cash' | 'transfer';
     amount_vnd: number;
     counterparty?: string;
@@ -197,8 +203,8 @@ export const api = {
       method: 'DELETE',
     }),
 
-  getReport: (month = '2026-11') =>
-    requestJson<ReportResponse>(`/api/report?period=month&anchor=${month}-12`),
+  getReport: (month = getLocalMonthIso()) =>
+    requestJson<ReportResponse>(`/api/report?period=month&anchor=${encodeURIComponent(month)}-12`),
 
   lockPeriod: (month: string, reason = '') =>
     requestJson<PeriodLockState>('/api/report/lock', {
@@ -232,7 +238,7 @@ export const api = {
       body: JSON.stringify({ current_password, new_password }),
     }),
 
-  chatWithAgent: (message: string, month = '2026-11') =>
+  chatWithAgent: (message: string, month = getLocalMonthIso()) =>
     requestJson<AgentChatResponse>('/api/agent/chat', {
       method: 'POST',
       body: JSON.stringify({ message, month }),

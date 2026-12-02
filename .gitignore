@@ -3,9 +3,9 @@ node_modules/
 venv/
 __pycache__/
 dist/
+frontend/dist/
 build/
 .next/
-static/
 .env
 .env.*
 *.env

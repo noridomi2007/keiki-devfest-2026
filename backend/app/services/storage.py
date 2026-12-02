@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
-from backend.app.config import settings
-from backend.app.errors import ApiError
+from backend.app.core.config import settings
+from backend.app.core.errors import ApiError
+
+
+logger = logging.getLogger(__name__)
 
 
 class StorageService:
@@ -18,7 +22,8 @@ class StorageService:
 
                 client = storage.Client(project=settings.gcp_project)
                 self._gcs_bucket = client.bucket(settings.gcs_bucket)
-            except Exception:
+            except Exception as exc:
+                logger.warning("GCS client initialization warning: %s", exc)
                 self._gcs_bucket = None
 
     def _safe_local_path(self, storage_path: str) -> Path:
@@ -34,15 +39,18 @@ class StorageService:
 
     def save_bytes(self, storage_path: str, data: bytes, mime_type: str) -> str:
         local_file = self._safe_local_path(storage_path)
+        gcs_uploaded = False
         if self._gcs_bucket is not None:
             try:
                 blob = self._gcs_bucket.blob(storage_path)
                 blob.upload_from_string(data, content_type=mime_type)
-            except Exception:
-                pass
+                gcs_uploaded = True
+            except Exception as exc:
+                logger.warning("GCS upload warning for %s: %s", storage_path, exc)
 
-        local_file.parent.mkdir(parents=True, exist_ok=True)
-        local_file.write_bytes(data)
+        if not (gcs_uploaded and settings.is_cloud_run):
+            local_file.parent.mkdir(parents=True, exist_ok=True)
+            local_file.write_bytes(data)
         return storage_path
 
     def read_bytes(self, storage_path: str, preset_hint: str | None = None) -> bytes:
@@ -55,11 +63,12 @@ class StorageService:
                 blob = self._gcs_bucket.blob(storage_path)
                 if blob.exists():
                     data = blob.download_as_bytes()
-                    local_file.parent.mkdir(parents=True, exist_ok=True)
-                    local_file.write_bytes(data)
+                    if not settings.is_cloud_run:
+                        local_file.parent.mkdir(parents=True, exist_ok=True)
+                        local_file.write_bytes(data)
                     return data
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("GCS download warning for %s: %s", storage_path, exc)
 
         raise ApiError(
             status_code=404,

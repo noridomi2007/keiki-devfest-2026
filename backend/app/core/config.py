@@ -69,7 +69,17 @@ class AppConfig(BaseModel):
     admin_token: str = os.environ.get("ADMIN_TOKEN", "").strip()
     session_secret: str = _get_session_secret()
     session_ttl_seconds: int = int(os.environ.get("SESSION_TTL_SECONDS", "86400"))
-    trust_proxy_headers: bool = os.environ.get("TRUST_PROXY_HEADERS", "false").lower() == "true"
+    trust_proxy_headers: bool = (
+        os.environ.get(
+            "TRUST_PROXY_HEADERS",
+            "true" if bool(
+                os.environ.get("K_SERVICE", "").strip()
+                or os.environ.get("CLOUD_RUN_JOB", "").strip()
+                or os.environ.get("KUBERNETES_SERVICE_HOST", "").strip()
+            ) else "false",
+        ).lower()
+        == "true"
+    )
     trusted_proxy_hops: int = max(1, int(os.environ.get("TRUSTED_PROXY_HOPS", "1")))
     max_upload_mb: int = int(os.environ.get("MAX_UPLOAD_MB", "8"))
     enable_rate_limit: bool = os.environ.get("ENABLE_RATE_LIMIT", "true").lower() == "true"

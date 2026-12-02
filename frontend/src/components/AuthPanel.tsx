@@ -347,7 +347,7 @@ export function AuthPanel({
               setClientIdInput(googleClientId || DEFAULT_GOOGLE_CLIENT_ID);
               setShowGoogleModal(true);
             }}
-            className="cursor-pointer text-[11px] text-muted-foreground hover:text-[#2E2396] hover:underline dark:hover:text-indigo-300"
+            className="cursor-pointer text-xs text-muted-foreground hover:text-[#2E2396] hover:underline dark:hover:text-indigo-300"
           >
             Tùy chỉnh Google Client ID
           </button>

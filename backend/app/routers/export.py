@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
 from backend.app.repositories.memory import repo
-from backend.app.security import require_session
+from backend.app.core.security import require_session
 from backend.app.services.exporter import generate_export_zip, generate_tt152_excel
 
 router = APIRouter(

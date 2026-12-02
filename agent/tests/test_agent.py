@@ -135,3 +135,32 @@ async def test_tax_code_and_category():
     assert cat == "an_uong"
     assert tax_grp == "san_xuat_van_tai_an_uong"
     assert normalize_text("Đà Nẵng") == "da nang"
+
+
+def test_word_boundary_tax_asset_leasing_dialect_and_voice_no_fake_amount():
+    from datetime import date
+    from agent.decide import decide_and_question
+    from agent.voice import _parse_vietnamese_transcript
+
+    # Word-boundary fix: "Đại lý", "Thanh lý", "Thanh toán" must NOT match "ly"/"to" into 4.5% F&B!
+    for cp in ("Đại lý Minh Phát", "Thanh lý hàng tồn", "Khách thanh toán đơn sỉ"):
+        cat, tax_grp = classify_category_and_tax(ExtractionResult(type="revenue", counterparty=cp))
+        assert (cat, tax_grp) == ("ban_hang", "phan_phoi_hang_hoa")
+
+    # Asset leasing must classify into 10% bracket ("cho_thue_tai_san")
+    lease_cat, lease_grp = classify_category_and_tax(
+        ExtractionResult(type="revenue", counterparty="Cho thuê mặt bằng tầng 1")
+    )
+    assert (lease_cat, lease_grp) == ("dich_vu", "cho_thue_tai_san")
+
+    # Dialect time expression from central_dialect_dict.json
+    assert normalize_date("Hồi sáng bán hàng", date(2026, 11, 12)) == "2026-11-12"
+
+    # Missing spoken amount must NOT invent 800,000 VND or auto-record
+    parsed = _parse_vietnamese_transcript("Hôm nay bán hàng khách trả tiền mặt", "2026-11-12")
+    assert parsed.amount_vnd is None
+    assert parsed.confidence.amount_vnd == 0.0
+    decision, warnings, question = decide_and_question(parsed, [])
+    assert decision == "needs_review"
+    assert any(w.code == "MISSING_FIELD" for w in warnings)
+    assert question is not None

@@ -167,10 +167,47 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-muted-foreground">
                       <span className="font-mono">{tx.document_id}</span>
                       <Badge variant="outline" className="text-[#2E2396] dark:text-indigo-300">
-                        {tx.payment_method === 'transfer' ? 'Ảnh chuyển khoản' : 'Ảnh hóa đơn giấy'}
+                        {tx.document_mime?.startsWith('audio/')
+                          ? 'File ghi âm giọng nói'
+                          : tx.document_mime?.startsWith('text/') || (tx.transcript && !tx.document_mime?.startsWith('image/'))
+                            ? 'Lệnh giọng nói / văn bản'
+                            : tx.payment_method === 'transfer'
+                              ? 'Ảnh chuyển khoản'
+                              : 'Ảnh hóa đơn giấy'}
                       </Badge>
                     </div>
-                    {brokenImgIds[tx.id] ? (
+                    {tx.document_mime?.startsWith('audio/') ? (
+                      <div className="space-y-3 rounded-lg border border-border bg-card p-4">
+                        <div className="flex items-center gap-2 text-xs font-bold text-[#2E2396] dark:text-indigo-300">
+                          <AppIcon name="graphic_eq" className="text-lg" />
+                          <span>Nghe lại đoạn ghi âm gốc</span>
+                        </div>
+                        <audio
+                          controls
+                          preload="metadata"
+                          src={`/api/documents/${tx.document_id}/file`}
+                          className="w-full"
+                        />
+                        {tx.transcript && (
+                          <p className="rounded-lg bg-muted/60 p-2.5 text-xs italic text-foreground">
+                            "{tx.transcript}"
+                          </p>
+                        )}
+                      </div>
+                    ) : tx.document_mime?.startsWith('text/') || (brokenImgIds[tx.id] && tx.transcript) ? (
+                      <div className="space-y-2 rounded-lg border border-[#2E2396]/20 bg-card p-4">
+                        <div className="flex items-center gap-2 text-xs font-bold text-[#2E2396] dark:text-indigo-300">
+                          <AppIcon name="mic" className="text-base" />
+                          <span>Nội dung lời nói ghi sổ</span>
+                        </div>
+                        <p className="text-sm font-medium italic text-foreground">
+                          "{tx.transcript}"
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Ngày: {formatDateVi(tx.date)} • Số tiền: {formatVnd(tx.amount_vnd)}
+                        </p>
+                      </div>
+                    ) : brokenImgIds[tx.id] ? (
                       <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-4 py-8 text-center">
                         <AppIcon name="receipt_long" className="text-3xl text-[#2E2396] dark:text-indigo-400" />
                         <p className="text-xs font-bold text-foreground">
@@ -299,7 +336,7 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                       <div>
                         <span className="text-xs text-muted-foreground">Tổng số tiền đọc được:</span>
                         <div>
-                          <span className="mt-0.5 inline-block rounded bg-[#FEF08A]/75 px-2 py-0.5 font-mono text-base font-extrabold text-[#B91C1C] tabular-nums dark:bg-amber-500/20 dark:text-red-300">
+                          <span className="mt-0.5 inline-block rounded bg-[#FEF08A]/75 px-2 py-0.5 font-mono text-base font-extrabold text-[#B91C1C] tabular-nums dark:bg-red-500/20 dark:text-red-200">
                             {formatVnd(tx.amount_vnd)}
                           </span>
                         </div>

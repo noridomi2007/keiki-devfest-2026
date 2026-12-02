@@ -40,6 +40,7 @@
 }
 
 :root {
+  color-scheme: light;
   --color-giay: #F6F8FB;
   --color-ke-o: #D5DCE8;
   --color-muc-tim: #2E2396;
@@ -94,6 +95,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: #0B101E;
   --foreground: #F1F5F9;
   --card: #12192B;
@@ -148,6 +150,10 @@ html.large-text-mode {
 .red-wavy-underline {
   text-decoration: underline wavy #B91C1C 1.5px;
   text-underline-offset: 4px;
+}
+
+.dark .red-wavy-underline {
+  text-decoration-color: #F87171;
 }
 
 @keyframes stampDrop {
@@ -303,5 +309,8 @@ a {
   :focus-visible {
     outline: 2px solid #2E2396;
     outline-offset: 2px;
+  }
+  .dark :focus-visible {
+    outline-color: #818CF8;
   }
 }

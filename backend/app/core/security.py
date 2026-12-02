@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import html
+import io
 import json
 import re
 import secrets
@@ -23,7 +24,7 @@ SESSION_COOKIE_NAME = "keiki_session"
 DEFAULT_CSP_POLICY = (
     "default-src 'self'; "
     "script-src 'self' https://accounts.google.com; "
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; "
     "font-src 'self' https://fonts.gstatic.com data:; "
     "img-src 'self' data: blob: https://*.googleusercontent.com; "
     "connect-src 'self' https://accounts.google.com https://www.googleapis.com; "
@@ -226,8 +227,14 @@ def set_session_cookie(response: Response, request: Request, token: str) -> None
     )
 
 
-def clear_session_cookie(response: Response) -> None:
-    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+def clear_session_cookie(response: Response, request: Request | None = None) -> None:
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=is_https_request(request) if request is not None else False,
+    )
 
 
 def get_optional_session(request: Request) -> dict[str, Any] | None:
@@ -250,9 +257,21 @@ async def require_session(request: Request) -> dict[str, Any]:
 
 
 def is_loopback_request(request: Request) -> bool:
-    """Check whether the resolved client IP is a local loopback address."""
+    """Check whether the resolved client IP is a local loopback address and NOT proxied through an external tunnel."""
+    if request.headers.get("cf-connecting-ip") or request.headers.get("cf-ray"):
+        return False
     client_ip = _get_client_ip(request).strip().lower()
-    return client_ip in {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost", "testclient"}
+    if client_ip not in {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost", "testclient"}:
+        return False
+    if not settings.trust_proxy_headers:
+        raw_host = (request.headers.get("host") or request.url.netloc or "").strip().lower()
+        if raw_host.startswith("["):
+            host_only = raw_host.split("]")[0].lstrip("[")
+        else:
+            host_only = raw_host.split(":")[0]
+        if host_only not in {"", "localhost", "127.0.0.1", "::1", "test", "testserver", "testclient"}:
+            return False
+    return True
 
 
 def _has_valid_admin_token(request: Request) -> bool:
@@ -360,7 +379,7 @@ def validate_file_security(data: bytes, mime_type: str) -> tuple[bool, str]:
 
     elif mime_type == "image/svg+xml":
         try:
-            raw_text = data[:65536].decode("utf-8", errors="ignore")
+            raw_text = data.decode("utf-8", errors="ignore")
         except Exception:
             return False, "Tệp SVG không hợp lệ."
         decoded_text = urllib.parse.unquote(html.unescape(html.unescape(raw_text)))
@@ -384,7 +403,8 @@ def validate_file_security(data: bytes, mime_type: str) -> tuple[bool, str]:
     elif mime_type == "audio/mpeg":
         is_id3 = data.startswith(b"ID3")
         is_mp3_sync = len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0
-        if not (is_id3 or is_mp3_sync):
+        is_aac_adts = len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xF0) == 0xF0
+        if not (is_id3 or is_mp3_sync or is_aac_adts):
             return False, "Tệp giả mạo định dạng âm thanh MP3 (Magic bytes không hợp lệ)."
 
     elif mime_type == "audio/wav":
@@ -398,7 +418,67 @@ def validate_file_security(data: bytes, mime_type: str) -> tuple[bool, str]:
     else:
         return False, f"Định dạng '{mime_type}' không được phép tải lên."
 
+    if mime_type == "image/png" and len(data) >= 24 and data[12:16] == b"IHDR":
+        pw = int.from_bytes(data[16:20], "big")
+        ph = int.from_bytes(data[20:24], "big")
+        if pw <= 0 or ph <= 0 or (pw * ph) > 25_000_000:
+            return (
+                False,
+                "Kích thước điểm ảnh quá lớn bất thường (nghi ngờ Decompression Bomb).",
+            )
+
+    if mime_type in ("image/jpeg", "image/png", "image/webp"):
+        try:
+            from PIL import Image, UnidentifiedImageError
+
+            orig_limit = Image.MAX_IMAGE_PIXELS
+            Image.MAX_IMAGE_PIXELS = 25_000_000
+            try:
+                with Image.open(io.BytesIO(data)) as img:
+                    w, h = img.size
+                    if w <= 0 or h <= 0 or (w * h) > 25_000_000:
+                        return (
+                            False,
+                            "Kích thước điểm ảnh quá lớn bất thường (nghi ngờ Decompression Bomb).",
+                        )
+            except Image.DecompressionBombError:
+                return (
+                    False,
+                    "Kích thước điểm ảnh quá lớn bất thường (nghi ngờ Decompression Bomb).",
+                )
+            except (UnidentifiedImageError, OSError):
+                if len(data) > 256:
+                    return False, "Dữ liệu tệp ảnh bị hỏng hoặc không đúng cấu trúc."
+            finally:
+                Image.MAX_IMAGE_PIXELS = orig_limit
+        except ImportError:
+            pass
+
     return True, ""
+
+
+def strip_image_exif(data: bytes, mime_type: str) -> bytes:
+    """Strip GPS/EXIF metadata from uploaded photos while preserving EXIF orientation."""
+    if mime_type not in ("image/jpeg", "image/png", "image/webp") or len(data) <= 256:
+        return data
+    try:
+        from PIL import Image, ImageOps
+
+        fmt_map = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP"}
+        with Image.open(io.BytesIO(data)) as raw_img:
+            img = ImageOps.exif_transpose(raw_img)
+            out = io.BytesIO()
+            fmt = fmt_map.get(mime_type, "JPEG")
+            if fmt == "JPEG" and img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
+            save_kwargs: dict[str, Any] = {"format": fmt}
+            if fmt == "JPEG":
+                save_kwargs["quality"] = 92
+            img.save(out, **save_kwargs)
+            cleaned = out.getvalue()
+            return cleaned if cleaned else data
+    except Exception:
+        return data
 
 
 def sanitize_prompt_input(text: str | None, max_len: int = 600) -> str:
@@ -417,6 +497,8 @@ class SlidingWindowRateLimiter:
     Gemini API wallet-draining, and brute-force attacks.
     """
 
+    _MAX_BUCKETS = 10_000
+
     def __init__(self) -> None:
         self._buckets: dict[str, deque[float]] = {}
         self._bucket_windows: dict[str, float] = {}
@@ -426,20 +508,37 @@ class SlidingWindowRateLimiter:
         self._buckets.clear()
         self._bucket_windows.clear()
 
-    def check(self, key: str, limit: int, window_seconds: float = 60.0) -> tuple[bool, int, int]:
-        """Returns (allowed, remaining_quota, retry_after_seconds)."""
-        now = time.monotonic()
-
+    def _evict_if_over_capacity(self, now: float, default_window: float) -> None:
         if now - self._last_cleanup > 120.0 or len(self._buckets) > 5000:
             stale_keys = [
                 k
                 for k, q in self._buckets.items()
-                if not q or q[-1] < (now - self._bucket_windows.get(k, window_seconds))
+                if not q or q[-1] < (now - self._bucket_windows.get(k, default_window))
             ]
             for k in stale_keys:
                 self._buckets.pop(k, None)
                 self._bucket_windows.pop(k, None)
             self._last_cleanup = now
+
+        if len(self._buckets) >= self._MAX_BUCKETS:
+            excess = len(self._buckets) - self._MAX_BUCKETS + 1
+            for k in list(self._buckets.keys()):
+                if excess <= 0:
+                    break
+                if not k.startswith("acct_fail:"):
+                    self._buckets.pop(k, None)
+                    self._bucket_windows.pop(k, None)
+                    excess -= 1
+            while excess > 0 and self._buckets:
+                oldest_k = next(iter(self._buckets))
+                self._buckets.pop(oldest_k, None)
+                self._bucket_windows.pop(oldest_k, None)
+                excess -= 1
+
+    def check(self, key: str, limit: int, window_seconds: float = 60.0) -> tuple[bool, int, int]:
+        """Returns (allowed, remaining_quota, retry_after_seconds)."""
+        now = time.monotonic()
+        self._evict_if_over_capacity(now, window_seconds)
 
         q = self._buckets.get(key)
         if q is None:
@@ -476,6 +575,7 @@ class SlidingWindowRateLimiter:
     def record_hit(self, key: str, window_seconds: float = 300.0) -> int:
         """Record an event timestamp for `key` and return current count within the window."""
         now = time.monotonic()
+        self._evict_if_over_capacity(now, window_seconds)
         cutoff = now - window_seconds
         q = self._buckets.get(key)
         if q is None:
@@ -676,7 +776,7 @@ class SecurityShieldMiddleware(BaseHTTPMiddleware):
 
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
-        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["X-XSS-Protection"] = "0"
         response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"

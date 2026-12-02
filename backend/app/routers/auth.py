@@ -324,7 +324,6 @@ async def login_with_google(
             if expected_cid and not aud_val:
                 ti_resp = await client.get(
                     "https://oauth2.googleapis.com/tokeninfo",
-                    params={"access_token": payload.access_token},
                     headers={"Authorization": f"Bearer {payload.access_token}"},
                 )
                 if ti_resp.status_code == 200:
@@ -372,7 +371,7 @@ async def login_with_google(
                     message="ID Token Google không hợp lệ hoặc đã hết hạn.",
                 )
             info = resp.json()
-            if expected_cid and info.get("aud") != expected_cid and info.get("azp") != expected_cid:
+            if expected_cid and info.get("aud") != expected_cid:
                 raise ApiError(
                     status_code=401,
                     code="GOOGLE_AUDIENCE_MISMATCH",
@@ -411,7 +410,7 @@ async def login_with_google(
 
     owner_display = user_name or (user_email.split("@")[0] if user_email else "Google User")
     identity_key = user_sub or user_email or owner_display.lower()
-    hid = f"gg_{hashlib.sha256(identity_key.encode('utf-8')).hexdigest()[:12]}"
+    hid = f"gg_{hashlib.sha256(identity_key.encode('utf-8')).hexdigest()[:24]}"
 
     existing_hh = repo.households.get(hid) or {}
     default_shop = "Hộ kinh doanh (Google)"
@@ -451,7 +450,7 @@ async def login_with_google(
 async def logout_household(request: Request, response: Response) -> dict[str, str]:
     for tok in extract_all_tokens(request):
         revoke_session_token(tok)
-    clear_session_cookie(response)
+    clear_session_cookie(response, request)
     return {"status": "ok", "message": "Đã đăng xuất và thu hồi phiên an toàn."}
 
 

@@ -4,7 +4,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from backend.app.models import PeriodLockRequest, PeriodLockState, ReportResponse
 from backend.app.repositories.memory import repo
-from backend.app.security import require_session
+from backend.app.core.security import require_session
 from backend.app.services.report import build_report
 
 router = APIRouter(

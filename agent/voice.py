@@ -3,8 +3,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
-from agent.normalize import normalize_date, parse_vnd_amount
+from agent.normalize import _DIALECT_DICT, normalize_date, normalize_text, parse_vnd_amount
 from agent.schemas import (
     AgentSettings,
     ConfidenceScores,
@@ -21,15 +22,32 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
     from datetime import date
 
     low = transcript.lower()
-    is_expense = any(k in low for k in ["nhập", "mua", "chi", "trả tiền", "đóng tiền", "thanh toán"]) and not any(
-        k in low for k in ["bán", "thu tiền", "xuất bán"]
+    norm = normalize_text(transcript)
+    is_expense = any(k in norm for k in ["nhap", "mua", "chi", "tra tien", "dong tien", "thanh toan"]) and not any(
+        k in norm for k in ["ban", "thu tien", "xuat ban"]
     )
     tx_type = "expense" if is_expense else "revenue"
 
-    amount = parse_vnd_amount(transcript) or 800000
+    parsed_amount = parse_vnd_amount(transcript)
     tx_date = normalize_date(transcript, reference_date) or (reference_date or date.today().isoformat())
-    payment_method = "transfer" if "chuyển khoản" in low else "cash"
+    payment_method = "transfer" if "chuyen khoan" in norm else "cash"
 
+    if parsed_amount is None or parsed_amount <= 0:
+        return ExtractionResult(
+            date=tx_date,
+            type=tx_type,
+            category="ban_hang" if tx_type == "revenue" else "nhap_hang",
+            tax_group="phan_phoi_hang_hoa" if tx_type == "revenue" else "khong_tinh_thue",
+            payment_method=payment_method,
+            amount_vnd=None,
+            counterparty="Khách hàng mua lẻ & doanh nghiệp" if tx_type == "revenue" else "Nhà cung cấp hàng hóa & dịch vụ",
+            items=[],
+            transcript=transcript,
+            confidence=ConfidenceScores(date=0.92, amount_vnd=0.0, counterparty=0.75, type=0.88),
+            clarification_question="Cô/chú ơi, Keiki chưa nghe rõ số tiền trong câu nói vừa rồi. Cô/chú xác nhận giúp số tiền giao dịch là bao nhiêu ạ?",
+        )
+
+    amount = parsed_amount
     items: list[Item] = []
     counterparty = (
         "Khách hàng mua lẻ & doanh nghiệp"
@@ -39,12 +57,41 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
     category = "ban_hang" if tx_type == "revenue" else "nhap_hang"
     tax_group = "phan_phoi_hang_hoa" if tx_type == "revenue" else "khong_tinh_thue"
 
-    if "mì quảng" in low or "bún bò" in low or "tô" in low:
-        qty = 20 if ("hai mươi" in low or "20" in low) else 1
+    common_items = _DIALECT_DICT.get("common_items_danang") or {}
+    matched_dialect_item = next(
+        ((k, v) for k, v in common_items.items() if re.search(rf"(?:^|\s){re.escape(normalize_text(k))}(?:\s|$)", norm)),
+        None,
+    )
+
+    if matched_dialect_item:
+        item_raw_name, meta = matched_dialect_item
+        qty = 20 if ("hai muoi" in norm or "20" in norm) else 1
         unit = amount // max(qty, 1)
         items.append(
             Item(
-                name="Mì Quảng",
+                name=item_raw_name.title(),
+                quantity=qty,
+                unit_price_vnd=unit,
+                line_total_vnd=amount,
+            )
+        )
+        cat_val = meta.get("category")
+        grp_val = meta.get("tax_group")
+        if cat_val:
+            category = cat_val
+        if grp_val and tx_type == "revenue":
+            tax_group = grp_val
+        elif tx_type == "expense":
+            tax_group = "khong_tinh_thue"
+        counterparty = (
+            "Khách ăn uống tại quán" if category == "an_uong" else "Khách hàng mua hàng trực tiếp"
+        )
+    elif re.search(r"(?:^|\s)(?:mi quang|bun bo|to mi|to bun|ca phe|nuoc mia)(?:\s|$)", norm) or re.search(r"\b\d+\s+to\b", norm):
+        qty = 20 if ("hai muoi" in norm or "20" in norm) else 1
+        unit = amount // max(qty, 1)
+        items.append(
+            Item(
+                name="Mì Quảng" if "mi quang" in norm or "to" in norm else "Đồ uống / Ăn uống",
                 quantity=qty,
                 unit_price_vnd=unit,
                 line_total_vnd=amount,
@@ -53,8 +100,8 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
         counterparty = "Khách ăn sáng tại quán (Đà Nẵng)"
         category = "an_uong"
         tax_group = "san_xuat_van_tai_an_uong"
-    elif "đơn hàng" in low or "bán lẻ" in low or "tạp hóa" in low:
-        qty = 20 if ("hai mươi" in low or "20" in low) else 1
+    elif "don hang" in norm or "ban le" in norm or "tap hoa" in norm:
+        qty = 20 if ("hai muoi" in norm or "20" in norm) else 1
         unit = amount // max(qty, 1)
         items.append(
             Item(
@@ -65,7 +112,7 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
             )
         )
         counterparty = "Khách hàng mua hàng trực tiếp"
-    elif "dịch vụ" in low or "thiết kế" in low or "in ấn" in low:
+    elif "dich vu" in norm or "thiet ke" in norm or "in an" in norm:
         items.append(
             Item(
                 name="Dịch vụ doanh nghiệp",
@@ -77,7 +124,7 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
         counterparty = "Khách hàng doanh nghiệp (B2B)"
         category = "dich_vu"
         tax_group = "dich_vu_xay_dung"
-    elif "nguyên liệu" in low or "bia" in low or "hàng" in low:
+    elif "nguyen lieu" in norm or re.search(r"(?:^|\s)(?:bia|hang)(?:\s|$)", norm):
         items.append(
             Item(
                 name="Nhập hàng hóa / nguyên vật liệu",

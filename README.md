@@ -38,7 +38,7 @@ Sau đó mở trình duyệt tại: **http://localhost:8080**
      --region asia-southeast1 \
      --allow-unauthenticated \
      --memory 1Gi --cpu 1 --timeout 300 \
-     --min-instances 1 --no-cpu-throttling \
-     --set-env-vars GCP_PROJECT=<PROJECT_ID>,GCS_BUCKET=<BUCKET_NAME>,GEMINI_MODEL=gemini-2.5-flash \
-     --set-secrets GEMINI_API_KEY=gemini-api-key:latest
+     --min-instances 1 --max-instances 1 --no-cpu-throttling \
+     --set-env-vars GCP_PROJECT=<PROJECT_ID>,GCS_BUCKET=<BUCKET_NAME>,GEMINI_MODEL=gemini-3.1-flash-lite,GOOGLE_CLIENT_ID=<YOUR_CLIENT_ID> \
+     --set-secrets GEMINI_API_KEY=gemini-api-key:latest,SESSION_SECRET=session-secret:latest
    ```

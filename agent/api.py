@@ -38,7 +38,7 @@ async def process_document(
         message=f"Keiki đã nhận {kind_label} và bắt đầu xử lý.",
     )
     seq += 1
-    await asyncio.sleep(0.15)
+    await asyncio.sleep(0.02)
 
     # Step 2: Quality check
     if len(doc.data) < 16 and not doc.preset_hint:
@@ -58,7 +58,7 @@ async def process_document(
         message=f"Kiểm tra chất lượng {kind_label} đạt yêu cầu.",
     )
     seq += 1
-    await asyncio.sleep(0.15)
+    await asyncio.sleep(0.02)
 
     # Step 3: Multimodal extraction via Google Gemini
     yield make_event(
@@ -72,7 +72,7 @@ async def process_document(
         ),
     )
     seq += 1
-    await asyncio.sleep(0.25)
+    await asyncio.sleep(0.02)
 
     try:
         if doc.kind == "audio":
@@ -102,7 +102,7 @@ async def process_document(
         ),
     )
     seq += 1
-    await asyncio.sleep(0.15)
+    await asyncio.sleep(0.02)
 
     # Step 4: Normalize currency, dates & tax category
     ext = normalize_extraction(raw_ext, reference_date=ctx.settings.reference_date)
@@ -112,9 +112,10 @@ async def process_document(
     tax_group_labels = {
         "phan_phoi_hang_hoa": "Phân phối, cung cấp hàng hóa (1,5%)",
         "san_xuat_van_tai_an_uong": "Sản xuất, vận tải, F&B (4,5%)",
-        "dich_vu_xay_dung": "Dịch vụ, thương mại (7%)",
+        "dich_vu_xay_dung": "Dịch vụ, lưu trú, xây dựng (7%)",
+        "cho_thue_tai_san": "Cho thuê tài sản, mặt bằng (10%)",
         "kinh_doanh_khac": "Hoạt động kinh doanh khác (3%)",
-        "khong_tinh_thue": "Chi phí sản xuất kinh doanh (S3-HKD)",
+        "khong_tinh_thue": "Chi phí sản xuất kinh doanh (S2c-HKD)",
     }
     yield make_event(
         seq=seq,
@@ -123,7 +124,7 @@ async def process_document(
         message=f"Chuẩn hóa ngày {ext.date}, phân loại: {tax_group_labels.get(tax_group, tax_group)}.",
     )
     seq += 1
-    await asyncio.sleep(0.15)
+    await asyncio.sleep(0.02)
 
     # Step 5: Deterministic Audit Tools (Totals, Cross-Modal Duplicates, Historical Price, Tax Code)
     warnings = []
@@ -162,7 +163,7 @@ async def process_document(
                 data={"warning_code": w.code, "duplicate_of_id": duplicate_of_id},
             )
             seq += 1
-            await asyncio.sleep(0.15)
+            await asyncio.sleep(0.02)
     else:
         yield make_event(
             seq=seq,
@@ -171,7 +172,7 @@ async def process_document(
             message="Đối chiếu tổng tiền, lịch sử giá và kiểm tra trùng lặp đều hợp lệ.",
         )
         seq += 1
-        await asyncio.sleep(0.15)
+        await asyncio.sleep(0.02)
 
     # Step 6: Decide & Proactive Clarification Question
     decision, final_warnings, clarification_question = decide_and_question(
@@ -203,6 +204,7 @@ async def process_document(
     tx_draft = {
         "household_id": ctx.household_id,
         "document_id": doc.document_id,
+        "document_mime": doc.mime_type,
         "linked_document_ids": [doc.document_id] if doc.document_id else [],
         "duplicate_of_id": duplicate_of_id,
         "date": ext.date or fallback_date,

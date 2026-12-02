@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { AppIcon } from '@/components/AppIcon';
 import { api } from '../api/endpoints';
 import type { AgentChatToolCall } from '../types/contract';
+import { getLocalMonthIso } from '../utils/money';
 
 interface ChatTurn {
   role: 'user' | 'agent';
@@ -39,7 +40,7 @@ const QUICK_PROMPTS = [
 export function AgentCopilotModal({
   open,
   onOpenChange,
-  month = '2026-11',
+  month = getLocalMonthIso(),
   onDataChanged,
 }: AgentCopilotModalProps) {
   const [input, setInput] = useState('');
@@ -135,11 +136,11 @@ export function AgentCopilotModal({
 
                 {turn.toolCalls && turn.toolCalls.length > 0 && (
                   <div className="mt-2.5 space-y-1.5 border-t border-border/70 pt-2">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-muted-foreground">
                       <AppIcon name="terminal" className="text-xs text-[#0B6E54] dark:text-emerald-400" />
                       <span>Công cụ Agent đã thực thi:</span>
                       {turn.dataUpdated && (
-                        <Badge variant="emerald" className="text-[10px] font-bold">
+                        <Badge variant="emerald" className="text-xs font-bold">
                           Đã cập nhật Sổ cái
                         </Badge>
                       )}
@@ -147,7 +148,7 @@ export function AgentCopilotModal({
                     {turn.toolCalls.map((tc, tIdx) => (
                       <div
                         key={`${tc.tool_name}-${tIdx}`}
-                        className="rounded-lg bg-muted/70 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
+                        className="rounded-lg bg-muted/70 px-2.5 py-1.5 font-mono text-xs text-foreground"
                       >
                         <span className="font-bold text-[#2E2396] dark:text-indigo-300">{tc.tool_name}</span>
                         <span className="mx-1.5 text-muted-foreground">→</span>
@@ -165,7 +166,7 @@ export function AgentCopilotModal({
                         type="button"
                         disabled={busy}
                         onClick={() => sendPrompt(f)}
-                        className="cursor-pointer rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold text-[#2E2396] hover:opacity-90 dark:text-indigo-200"
+                        className="cursor-pointer rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-[#2E2396] hover:opacity-90 dark:text-indigo-200"
                       >
                         {f}
                       </button>

@@ -22,6 +22,7 @@ TaxGroupType = Literal[
     "phan_phoi_hang_hoa",
     "san_xuat_van_tai_an_uong",
     "dich_vu_xay_dung",
+    "cho_thue_tai_san",
     "kinh_doanh_khac",
     "khong_tinh_thue",
 ]
@@ -91,6 +92,7 @@ class Transaction(BaseModel):
     id: str
     household_id: str = ""
     document_id: str | None = None
+    document_mime: str | None = None
     linked_document_ids: list[str] = Field(default_factory=list)
     duplicate_of_id: str | None = None
     date: str

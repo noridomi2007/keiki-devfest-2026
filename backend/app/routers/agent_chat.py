@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import calendar
 import json
 import os
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
@@ -11,14 +13,14 @@ from fastapi import APIRouter, Depends
 from agent.client import create_gemini_client, resolve_gemini_api_key, resolve_gemini_model
 from agent.normalize import normalize_text
 from agent.schemas import AuditLogEntry
-from backend.app.config import settings
+from backend.app.core.config import settings
 from backend.app.models import (
     AgentChatRequest,
     AgentChatResponse,
     AgentChatToolCall,
 )
 from backend.app.repositories.memory import repo
-from backend.app.security import require_session, sanitize_prompt_input
+from backend.app.core.security import require_session, sanitize_prompt_input
 from backend.app.services.report import build_report
 
 router = APIRouter(
@@ -31,14 +33,55 @@ router = APIRouter(
 _UNRESOLVED_ORIGINAL_WARNINGS = {"PRICE_ANOMALY", "TOTAL_MISMATCH", "TAX_CODE_NOT_FOUND"}
 _MERGE_NEGATION_PHRASES = (
     "dung gop",
+    "cho gop",
     "khong gop",
+    "khong duoc gop",
     "khong nen gop",
     "khoan gop",
     "chua gop",
     "co nen gop",
     "tai sao gop",
+    "tai sao",
+    "vi sao",
     "cach gop",
+    "la sao",
+    "nhu the nao",
 )
+_BENIGN_GOP_COMPOUNDS = (
+    "tra gop",
+    "gop von",
+    "gop y",
+    "dong gop",
+    "gop phan",
+    "thu gop",
+)
+_MERGE_TARGET_TERMS = (
+    "chung tu",
+    "trung",
+    "hoa don",
+    "bill",
+    "vietqr",
+    "cap",
+    "cho kiem tra",
+    "cho duyet",
+    "giao dich",
+    "but toan",
+)
+
+
+def _is_explicit_merge_command(norm: str) -> bool:
+    """Only execute duplicate-merge mutation when user explicitly instructs merging duplicates."""
+    if not norm:
+        return False
+    if any(neg in norm for neg in _MERGE_NEGATION_PHRASES):
+        return False
+    if any(comp in norm for comp in _BENIGN_GOP_COMPOUNDS):
+        return False
+    if re.search(r"\b(?:merge|xu ly trung)\b", norm):
+        return True
+    if re.search(r"\bgop\b", norm) and any(t in norm for t in _MERGE_TARGET_TERMS):
+        return True
+    return False
 
 
 def _fmt_vnd(amount: int) -> str:
@@ -68,8 +111,14 @@ async def _tool_get_period_financial_summary(hid: str, month: str) -> tuple[Agen
 
 
 async def _tool_analyze_top_expenses_and_anomalies(hid: str, month: str) -> tuple[AgentChatToolCall, dict[str, Any]]:
-    date_from = f"{month}-01"
-    date_to = f"{month}-31"
+    try:
+        y_s, m_s = month[:7].split("-", 1)
+        last_d = calendar.monthrange(int(y_s), int(m_s))[1]
+        date_from = f"{int(y_s):04d}-{int(m_s):02d}-01"
+        date_to = f"{int(y_s):04d}-{int(m_s):02d}-{last_d:02d}"
+    except Exception:
+        date_from = f"{month}-01"
+        date_to = f"{month}-30"
     txs = repo.list_transactions(household_id=hid, date_from=date_from, date_to=date_to)
     spend_by_party: dict[str, int] = defaultdict(int)
     anomalies: list[dict[str, Any]] = []
@@ -130,15 +179,15 @@ async def _tool_list_pending_review_and_duplicates(hid: str) -> tuple[AgentChatT
     )
 
 
-async def _tool_execute_merge_duplicate(hid: str, actor: str) -> tuple[AgentChatToolCall, dict[str, Any], bool]:
+async def _tool_execute_merge_duplicate(hid: str, actor: str, month: str = "") -> tuple[AgentChatToolCall, dict[str, Any], bool]:
     pending = repo.list_transactions(household_id=hid, status="needs_review")
-    dup_tx = next(
-        (
-            t
-            for t in pending
-            if t.duplicate_of_id and any(w.code in ("CROSS_DUPLICATE", "DUPLICATE") for w in t.warnings)
-        ),
-        None,
+    candidates = [
+        t
+        for t in pending
+        if t.duplicate_of_id and any(w.code in ("CROSS_DUPLICATE", "DUPLICATE") for w in t.warnings)
+    ]
+    dup_tx = next((t for t in candidates if month and t.date.startswith(month)), None) or (
+        candidates[0] if candidates else None
     )
     if not dup_tx or not dup_tx.duplicate_of_id:
         return (
@@ -283,7 +332,7 @@ async def chat_with_agent(
     data_updated = False
 
     has_merge_negation = any(neg in norm for neg in _MERGE_NEGATION_PHRASES)
-    wants_merge = (not has_merge_negation) and any(k in norm for k in ("gop", "merge", "xu ly trung"))
+    wants_merge = _is_explicit_merge_command(norm)
     wants_pending = wants_merge or has_merge_negation or any(
         k in norm for k in ("trung", "vietqr", "can hoi", "cho duyet")
     )
@@ -315,7 +364,7 @@ async def chat_with_agent(
         tool_outputs["pending_duplicates"] = out
 
     if wants_merge:
-        tc, out, changed = await _tool_execute_merge_duplicate(hid, actor)
+        tc, out, changed = await _tool_execute_merge_duplicate(hid, actor, month)
         tool_calls.append(tc)
         tool_outputs["merge_result"] = out
         data_updated = data_updated or changed

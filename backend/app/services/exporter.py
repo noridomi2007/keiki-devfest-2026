@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import calendar
 import csv
 import io
 import zipfile
@@ -9,8 +10,28 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from backend.app.repositories.memory import MemoryRepo
-from backend.app.security import sanitize_spreadsheet_cell
+from backend.app.core.security import sanitize_spreadsheet_cell
 from backend.app.services.storage import storage_service
+
+
+def _month_bounds(month: str) -> tuple[str, str]:
+    try:
+        y_str, m_str = month[:7].split("-", 1)
+        y, m = int(y_str), int(m_str)
+        last_d = calendar.monthrange(y, m)[1]
+        return f"{y:04d}-{m:02d}-01", f"{y:04d}-{m:02d}-{last_d:02d}"
+    except Exception:
+        return f"{month[:7]}-01", f"{month[:7]}-31"
+
+
+def _tx_evidence_label(t, sep: str = ", ") -> str:
+    doc_ids = list(t.linked_document_ids) or ([t.document_id] if t.document_id else [])
+    if doc_ids:
+        label = sep.join(doc_ids)
+        if len(doc_ids) >= 2 and sep == " + ":
+            label += " (Đủ Hóa đơn + CK)"
+        return label
+    return "Ghi âm giọng nói" if t.transcript else "Nhập tay"
 
 
 def _style_header(ws, row_idx: int, col_count: int) -> None:
@@ -62,8 +83,7 @@ def _write_tt152_header(
 
 def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id: str = "") -> bytes:
     """Generate full Circular 152/2025/TT-BTC Excel workbook (S2a/S1a, S2c, S2d, S2e, HoSoVayVon)."""
-    date_from = f"{month}-01"
-    date_to = f"{month}-31"
+    date_from, date_to = _month_bounds(month)
     txs = [
         t
         for t in repo.list_transactions(household_id=household_id, date_from=date_from, date_to=date_to)
@@ -72,9 +92,9 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
     txs.sort(key=lambda x: x.date)
 
     hh = repo.get_household(household_id) or {
-        "name": "Cửa hàng Thương mại & Dịch vụ Minh Tâm",
-        "address": "142 Nguyễn Thị Minh Khai, Quận 3, TP. Hồ Chí Minh",
-        "tax_code": "0316889912",
+        "name": "Hộ kinh doanh cá thể",
+        "address": "Việt Nam",
+        "tax_code": "Chưa cập nhật",
     }
 
     wb = Workbook()
@@ -98,6 +118,7 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
         "Phân phối hàng hóa (1,5%)",
         "Sản xuất, ăn uống (4,5%)",
         "Dịch vụ, lưu trú (7%)",
+        "Cho thuê tài sản (10%)",
         "Kinh doanh khác (3%)",
         "PT Thanh toán",
         "Chứng từ gốc đối chiếu",
@@ -107,20 +128,22 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
     _style_header(ws1, 5, len(headers_s1))
 
     row_s1 = 6
-    tot_g1 = tot_g2 = tot_g3 = tot_g4 = 0
+    tot_g1 = tot_g2 = tot_g3 = tot_g4 = tot_g5 = 0
     for t in txs:
         if t.type != "revenue":
             continue
         g1 = t.amount_vnd if t.tax_group == "phan_phoi_hang_hoa" else 0
         g2 = t.amount_vnd if t.tax_group == "san_xuat_van_tai_an_uong" else 0
         g3 = t.amount_vnd if t.tax_group == "dich_vu_xay_dung" else 0
-        g4 = t.amount_vnd if t.tax_group == "kinh_doanh_khac" else 0
+        g4 = t.amount_vnd if t.tax_group == "cho_thue_tai_san" else 0
+        g5 = t.amount_vnd if t.tax_group == "kinh_doanh_khac" else 0
         tot_g1 += g1
         tot_g2 += g2
         tot_g3 += g3
         tot_g4 += g4
+        tot_g5 += g5
 
-        evidence_str = ", ".join(t.linked_document_ids) if t.linked_document_ids else ("Ghi âm giọng nói" if t.transcript else "Nhập tay")
+        evidence_str = _tx_evidence_label(t)
         vals = [
             sanitize_spreadsheet_cell(t.date),
             sanitize_spreadsheet_cell(t.id),
@@ -129,18 +152,19 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
             g2,
             g3,
             g4,
+            g5,
             "Chuyển khoản" if t.payment_method == "transfer" else "Tiền mặt",
             sanitize_spreadsheet_cell(evidence_str),
         ]
         for c_idx, val in enumerate(vals, start=1):
             c = ws1.cell(row=row_s1, column=c_idx, value=val)
             c.border = border
-            if 4 <= c_idx <= 7:
+            if 4 <= c_idx <= 8:
                 c.number_format = "#,##0"
         row_s1 += 1
 
     ws1.cell(row=row_s1, column=3, value="TỔNG CỘNG DOANH THU TRONG KỲ").font = bold_font
-    for col_i, tot_v in [(4, tot_g1), (5, tot_g2), (6, tot_g3), (7, tot_g4)]:
+    for col_i, tot_v in [(4, tot_g1), (5, tot_g2), (6, tot_g3), (7, tot_g4), (8, tot_g5)]:
         c = ws1.cell(row=row_s1, column=col_i, value=tot_v)
         c.font = bold_font
         c.number_format = "#,##0"
@@ -151,7 +175,7 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
         row=note_row,
         column=1,
         value=(
-            "Ghi chú pháp lý: Số thuế GTGT & TNCN tính theo tỷ lệ % (1,5% / 3% / 4,5% / 7%) "
+            "Ghi chú pháp lý: Số thuế GTGT & TNCN tính theo tỷ lệ % (1,5% / 3% / 4,5% / 7% / 10%) "
             "là số ước tính tạm tính để tham khảo dòng tiền, không thay thế Tờ khai thuế chính thức (Mẫu 01/CNKD). "
             "Ngưỡng miễn thuế từ 2026: Doanh thu năm ≤ 500 triệu đồng (dùng Mẫu S1a-HKD)."
         ),
@@ -190,9 +214,7 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
         c_nhap = exp_val if t.category == "nhap_hang" else 0
         c_vh = exp_val if t.category == "chi_phi_van_hanh" else 0
         c_khac = exp_val if t.type == "expense" and t.category not in ("nhap_hang", "chi_phi_van_hanh") else 0
-        ev_str = " + ".join(t.linked_document_ids) if t.linked_document_ids else ("Ghi âm giọng nói" if t.transcript else "Nhập tay")
-        if len(t.linked_document_ids) >= 2:
-            ev_str += " (Đủ Hóa đơn + CK)"
+        ev_str = _tx_evidence_label(t, sep=" + ")
 
         vals = [
             sanitize_spreadsheet_cell(t.date),
@@ -253,7 +275,7 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
 
     row_s2d = 6
     for t in txs:
-        if not t.items:
+        if not t.items or t.category not in (None, "nhap_hang", "ban_hang", "an_uong"):
             continue
         is_in = t.type == "expense"
         for item in t.items:
@@ -302,7 +324,7 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
         in_amt = t.amount_vnd if t.type == "revenue" else 0
         out_amt = t.amount_vnd if t.type == "expense" else 0
         running_balance += in_amt - out_amt
-        ev_str = ", ".join(t.linked_document_ids) if t.linked_document_ids else ("Ghi âm giọng nói" if t.transcript else "Nhập tay")
+        ev_str = _tx_evidence_label(t)
         fund_label = "Tiền gửi Ngân hàng (VietQR)" if t.payment_method == "transfer" else "Tiền mặt tại quỹ"
         vals = [
             sanitize_spreadsheet_cell(t.date),
@@ -333,7 +355,7 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
     )
     ws5["A2"].font = sub_font
 
-    total_rev = tot_g1 + tot_g2 + tot_g3 + tot_g4
+    total_rev = tot_g1 + tot_g2 + tot_g3 + tot_g4 + tot_g5
     net_profit = total_rev - tot_exp
     with_ev = sum(1 for t in txs if t.document_id or t.linked_document_ids or t.transcript)
     cross_ev = sum(1 for t in txs if len(t.linked_document_ids) >= 2)
@@ -372,8 +394,7 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
 def generate_export_zip(repo: MemoryRepo, month: str = "2026-11", household_id: str = "") -> bytes:
     """Create a .zip containing the TT152 Excel workbook, all original evidence images, and an index CSV."""
     xlsx_bytes = generate_tt152_excel(repo=repo, month=month, household_id=household_id)
-    date_from = f"{month}-01"
-    date_to = f"{month}-31"
+    date_from, date_to = _month_bounds(month)
     txs = [
         t
         for t in repo.list_transactions(household_id=household_id, date_from=date_from, date_to=date_to)

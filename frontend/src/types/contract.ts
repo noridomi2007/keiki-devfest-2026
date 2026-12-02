@@ -15,6 +15,7 @@ export type TaxGroupType =
   | 'phan_phoi_hang_hoa'
   | 'san_xuat_van_tai_an_uong'
   | 'dich_vu_xay_dung'
+  | 'cho_thue_tai_san'
   | 'kinh_doanh_khac'
   | 'khong_tinh_thue';
 
@@ -57,6 +58,7 @@ export interface Transaction {
   id: string;
   household_id: string;
   document_id: string | null;
+  document_mime?: string | null;
   linked_document_ids: string[];
   duplicate_of_id: string | null;
   date: string;

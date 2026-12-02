@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from agent.schemas import AuditLogEntry, ExtractionResult, Transaction
 from agent.tools.category import classify_category_and_tax
-from backend.app.errors import ApiError
+from backend.app.core.errors import ApiError
 from backend.app.models import (
     ConfirmRequest,
     RejectRequest,

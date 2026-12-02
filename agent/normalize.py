@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from datetime import date, timedelta
+from pathlib import Path
 from agent.schemas import ExtractionResult
+
+_DIALECT_DICT_PATH = Path(__file__).resolve().parent / "data" / "central_dialect_dict.json"
+try:
+    _DIALECT_DICT: dict = json.loads(_DIALECT_DICT_PATH.read_text(encoding="utf-8")) if _DIALECT_DICT_PATH.exists() else {}
+except Exception:
+    _DIALECT_DICT = {}
 
 
 VIET_NUMBERS = {
@@ -150,9 +158,17 @@ def normalize_date(raw: str | None, reference_date: date | str | None = None) ->
     if not raw:
         return None
     s = raw.strip().lower()
-    if any(k in s for k in ["bữa ni", "hôm ni", "sáng ni", "trưa ni", "chiều ni", "tối ni", "hôm nay", "bây chừ"]):
+    time_exprs = _DIALECT_DICT.get("time_expressions") or {}
+    today_terms = {"bữa ni", "hôm ni", "sáng ni", "trưa ni", "chiều ni", "tối ni", "hồi sáng", "hồi trưa", "chừ", "hôm nay", "bây chừ"}
+    yesterday_terms = {"bữa qua", "hôm qua"}
+    for k, target in time_exprs.items():
+        if target in ("today", "now"):
+            today_terms.add(k.lower())
+        elif target == "yesterday":
+            yesterday_terms.add(k.lower())
+    if any(k in s for k in today_terms):
         return ref.isoformat()
-    if any(k in s for k in ["bữa qua", "hôm qua"]):
+    if any(k in s for k in yesterday_terms):
         return (ref - timedelta(days=1)).isoformat()
 
     # Already ISO YYYY-MM-DD

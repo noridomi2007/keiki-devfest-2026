@@ -1,46 +1,73 @@
 {
   "circular": "Thông tư 152/2025/TT-BTC",
   "books": {
-    "S1-HKD": {
-      "title": "SỔ CHI TIẾT DOANH THU BÁN HÀNG HÓA, DỊCH VỤ (Mẫu số S1-HKD)",
+    "S1a-HKD": {
+      "title": "SỔ DOANH THU BÁN HÀNG HÓA, DỊCH VỤ — HỘ MIỄN THUẾ ≤ 500 TRIỆU (Mẫu số S1a-HKD)",
       "columns": [
         "Ngày tháng ghi sổ",
         "Số hiệu chứng từ",
-        "Ngày tháng chứng từ",
-        "Diễn giải (Đối tác / Mặt hàng)",
+        "Diễn giải (Đối tác / Nội dung)",
+        "Số tiền doanh thu (VND)",
+        "Phương thức thanh toán",
+        "Chứng từ gốc đối chiếu"
+      ]
+    },
+    "S2a-HKD": {
+      "title": "SỔ DOANH THU BÁN HÀNG HÓA, DỊCH VỤ THEO TỶ LỆ % (Mẫu số S2a-HKD)",
+      "columns": [
+        "Ngày tháng ghi sổ",
+        "Số hiệu CT",
+        "Diễn giải (Đối tác / Nội dung)",
         "Phân phối, cung cấp hàng hóa (1,5%)",
         "Sản xuất, vận tải, ăn uống (4,5%)",
-        "Dịch vụ, xây dựng không bao thầu (7%)",
+        "Dịch vụ, lưu trú (7%)",
+        "Cho thuê tài sản, mặt bằng (10%)",
         "Hoạt động kinh doanh khác (3%)",
-        "Phương thức thanh toán",
-        "Chứng từ đính kèm"
-      ]
-    },
-    "S2-HKD": {
-      "title": "SỔ CHI TIẾT VẬT LIỆU, DỤNG CỤ, SẢN PHẨM, HÀNG HÓA (Mẫu số S2-HKD)",
-      "columns": [
-        "Ngày tháng",
-        "Số hiệu chứng từ",
-        "Nhà cung cấp",
-        "Tên vật liệu, hàng hóa",
-        "Số lượng nhập",
-        "Đơn giá (VND)",
-        "Thành tiền (VND)"
-      ]
-    },
-    "S3-HKD": {
-      "title": "SỔ CHI PHÍ SẢN XUẤT, KINH DOANH (Mẫu số S3-HKD)",
-      "columns": [
-        "Ngày tháng ghi sổ",
-        "Số hiệu chứng từ",
-        "Diễn giải chi phí",
-        "Mã số thuế NCC",
-        "Tổng số tiền chi (VND)",
-        "Chi phí nguyên vật liệu, hàng hóa",
-        "Chi phí nhân công / lương",
-        "Chi phí điện, nước, vận hành",
-        "Chi phí thuế, phí & khác",
+        "PT Thanh toán",
         "Chứng từ gốc đối chiếu"
+      ]
+    },
+    "S2c-HKD": {
+      "title": "SỔ CHI TIẾT DOANH THU, CHI PHÍ (Mẫu số S2c-HKD)",
+      "columns": [
+        "Ngày ghi sổ",
+        "Số hiệu CT",
+        "Diễn giải (Đối tác / Nội dung)",
+        "Mã số thuế",
+        "Doanh thu (VND)",
+        "Tổng chi phí hợp lệ (VND)",
+        "Chi vật liệu / hàng hóa",
+        "Chi điện, nước, vận hành",
+        "Chi nhân công & khác",
+        "Chứng từ đối chiếu"
+      ]
+    },
+    "S2d-HKD": {
+      "title": "SỔ CHI TIẾT VẬT LIỆU, DỤNG CỤ, SẢN PHẨM, HÀNG HÓA (Mẫu số S2d-HKD)",
+      "columns": [
+        "Ngày chứng từ",
+        "Số hiệu CT",
+        "Diễn giải / Nhà cung cấp",
+        "Tên vật liệu, dụng cụ, sản phẩm, hàng hóa",
+        "Đơn vị tính",
+        "Đơn giá (VND)",
+        "SL Nhập",
+        "Thành tiền Nhập (VND)",
+        "SL Xuất",
+        "Thành tiền Xuất (VND)"
+      ]
+    },
+    "S2e-HKD": {
+      "title": "SỔ CHI TIẾT TIỀN MẶT & TIỀN GỬI NGÂN HÀNG (Mẫu số S2e-HKD)",
+      "columns": [
+        "Ngày ghi sổ",
+        "Số hiệu CT",
+        "Diễn giải",
+        "Loại quỹ (Tiền mặt / Ngân hàng)",
+        "Số tiền Thu (VND)",
+        "Số tiền Chi (VND)",
+        "Tồn lũy kế trong kỳ (VND)",
+        "Chứng từ gốc"
       ]
     }
   }

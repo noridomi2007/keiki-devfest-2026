@@ -1,24 +1,57 @@
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { HouseholdLoginPayload } from '../api/endpoints';
 import { AuthPanel } from '../components/AuthPanel';
 import { KeikiMark } from '../components/KeikiMark';
 import { AppIcon } from '@/components/AppIcon';
 
-function speakGuideLocally(text: string): void {
+const LOGIN_GUIDE_TEXT =
+  'Xin chào quý doanh nghiệp và hộ kinh doanh. Bạn có thể đăng nhập bằng Google hoặc đăng ký bằng số điện thoại để mở sổ kế toán Keiki.';
+
+function trySpeakGuideLocally(text: string, onUnsupported: () => void): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) {
+    onUnsupported();
     return;
   }
-  try {
-    window.speechSynthesis.cancel();
-    const voices = window.speechSynthesis.getVoices();
+  const speakWithVoices = (voices: SpeechSynthesisVoice[]): boolean => {
     const viVoice = voices.find((v) => v.lang.toLowerCase().startsWith('vi'));
-    if (!viVoice) return;
+    if (!viVoice) return false;
+    window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.voice = viVoice;
     u.lang = 'vi-VN';
     window.speechSynthesis.speak(u);
+    return true;
+  };
+  try {
+    const initialVoices = window.speechSynthesis.getVoices();
+    if (initialVoices.length > 0) {
+      if (!speakWithVoices(initialVoices)) {
+        onUnsupported();
+      }
+      return;
+    }
+    let resolved = false;
+    const handleVoicesChanged = () => {
+      if (resolved) return;
+      resolved = true;
+      window.speechSynthesis.removeEventListener?.('voiceschanged', handleVoicesChanged);
+      if (!speakWithVoices(window.speechSynthesis.getVoices())) {
+        onUnsupported();
+      }
+    };
+    window.speechSynthesis.addEventListener?.('voiceschanged', handleVoicesChanged);
+    window.setTimeout(() => {
+      if (!resolved) {
+        resolved = true;
+        window.speechSynthesis.removeEventListener?.('voiceschanged', handleVoicesChanged);
+        if (!speakWithVoices(window.speechSynthesis.getVoices())) {
+          onUnsupported();
+        }
+      }
+    }, 350);
   } catch {
-    // ignore speech errors
+    onUnsupported();
   }
 }
 
@@ -43,6 +76,8 @@ export function LoginPage({
   initialMode = 'login',
   onLoginSuccess,
 }: LoginPageProps) {
+  const [guideBannerOpen, setGuideBannerOpen] = useState(false);
+
   return (
     <div className="flex min-h-screen flex-col justify-between bg-background text-foreground">
       {/* Sticky Minimal Top Bar */}
@@ -55,7 +90,8 @@ export function LoginPage({
                 variant="outline"
                 size="sm"
                 onClick={onBackToLanding}
-                className="h-9 text-xs font-bold"
+                aria-label="Quay về trang giới thiệu"
+                className="h-10 text-xs font-bold"
               >
                 <AppIcon name="arrow_back" className="text-base" />
                 <span className="hidden sm:inline">Trang giới thiệu</span>
@@ -77,7 +113,8 @@ export function LoginPage({
               variant="outline"
               size="sm"
               onClick={onOpenMobileModal}
-              className="h-9 border-[#2E2396]/30 text-xs font-bold text-[#2E2396] dark:border-indigo-400/35 dark:text-indigo-300"
+              aria-label="Mở trên điện thoại bằng mã QR"
+              className="h-10 border-[#2E2396]/30 text-xs font-bold text-[#2E2396] dark:border-indigo-400/35 dark:text-indigo-300"
             >
               <AppIcon name="qr_code_scanner" className="text-base" />
               <span className="hidden sm:inline">Mở trên Điện thoại</span>
@@ -85,14 +122,14 @@ export function LoginPage({
 
             <Button
               type="button"
-              variant="outline"
+              variant={guideBannerOpen ? 'default' : 'outline'}
               size="sm"
-              onClick={() =>
-                speakGuideLocally(
-                  'Xin chào quý doanh nghiệp và hộ kinh doanh. Bạn có thể đăng nhập bằng Google hoặc đăng ký bằng số điện thoại để mở sổ kế toán Keiki.'
-                )
-              }
-              className="h-9 text-xs font-bold"
+              onClick={() => {
+                setGuideBannerOpen(true);
+                trySpeakGuideLocally(LOGIN_GUIDE_TEXT, () => setGuideBannerOpen(true));
+              }}
+              aria-label="Nghe hoặc xem hướng dẫn đăng nhập"
+              className="h-10 text-xs font-bold"
             >
               <AppIcon name="volume_up" className="text-base" />
               <span className="hidden md:inline">Nghe hướng dẫn</span>
@@ -103,9 +140,10 @@ export function LoginPage({
               variant={isDark ? 'default' : 'outline'}
               size="sm"
               onClick={onToggleTheme}
+              aria-pressed={isDark}
               aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
               title={isDark ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối'}
-              className="h-9 text-xs font-bold"
+              className="h-10 text-xs font-bold"
             >
               <AppIcon name={isDark ? 'sun' : 'moon'} className="text-base" />
               <span className="hidden sm:inline">{isDark ? 'Sáng' : 'Tối'}</span>
@@ -116,7 +154,9 @@ export function LoginPage({
               variant={largeText ? 'default' : 'outline'}
               size="sm"
               onClick={onToggleLargeText}
-              className="h-9 text-xs font-bold"
+              aria-pressed={largeText}
+              aria-label="Bật hoặc tắt chế độ chữ to"
+              className="h-10 text-xs font-bold"
             >
               <AppIcon name="format_size" className="text-base" />
               <span className="hidden sm:inline">Chữ to</span>
@@ -125,7 +165,22 @@ export function LoginPage({
         </div>
       </header>
 
-      <main className="flex flex-1 items-center px-4 py-4 sm:px-6">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-4 sm:px-6">
+        {guideBannerOpen && (
+          <div className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-[#2E2396]/25 bg-indigo-50/75 px-4 py-3 text-xs leading-relaxed text-[#2E2396] dark:border-indigo-400/35 dark:bg-indigo-950/50 dark:text-indigo-200">
+            <div className="flex items-start gap-2">
+              <AppIcon name="info" className="mt-0.5 shrink-0 text-base" />
+              <span>{LOGIN_GUIDE_TEXT}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGuideBannerOpen(false)}
+              className="shrink-0 cursor-pointer font-bold underline"
+            >
+              Đóng
+            </button>
+          </div>
+        )}
         <AuthPanel
           variant="page"
           initialMode={initialMode}

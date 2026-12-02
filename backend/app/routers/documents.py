@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 from typing import Any
@@ -9,14 +10,15 @@ from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from pydantic import BaseModel
 
 from agent.schemas import DocumentKind, DocumentRef
-from backend.app.config import settings
-from backend.app.errors import ApiError
+from backend.app.core.config import settings
+from backend.app.core.errors import ApiError
 from backend.app.models import DocumentRecord
 from backend.app.repositories.memory import repo
-from backend.app.security import (
+from backend.app.core.security import (
     read_upload_bounded,
     require_session,
     sanitize_prompt_input,
+    strip_image_exif,
     validate_file_security,
 )
 from backend.app.services.jobs import job_runner
@@ -41,6 +43,16 @@ ALLOWED_MIMES = {
     "audio/ogg": ".ogg",
 }
 
+MIME_ALIASES = {
+    "image/jpg": "image/jpeg",
+    "audio/x-m4a": "audio/mp4",
+    "audio/m4a": "audio/mp4",
+    "audio/mp4a-latm": "audio/mp4",
+    "audio/aac": "audio/mpeg",
+    "audio/x-wav": "audio/wav",
+    "audio/wave": "audio/wav",
+}
+
 
 @router.post("", status_code=201)
 async def upload_document(
@@ -50,6 +62,9 @@ async def upload_document(
 ) -> dict[str, str]:
     hid = str(session.get("hid", ""))
     raw_mime = (file.content_type or "image/jpeg").split(";")[0].strip().lower()
+    raw_mime = MIME_ALIASES.get(raw_mime, raw_mime)
+    if raw_mime == "video/webm" and kind == "audio":
+        raw_mime = "audio/webm"
     if raw_mime not in ALLOWED_MIMES:
         raise ApiError(
             status_code=415,
@@ -68,6 +83,9 @@ async def upload_document(
             message=sec_err,
         )
 
+    if raw_mime in ("image/jpeg", "image/png", "image/webp"):
+        data = await asyncio.to_thread(strip_image_exif, data, raw_mime)
+
     safe_filename = re.sub(r"[^a-zA-Z0-9_\-\.]", "_", file.filename or "upload")[:80]
 
     doc_id = f"doc_{uuid.uuid4().hex[:8]}"
@@ -75,7 +93,7 @@ async def upload_document(
     storage_path = f"{hid}/{doc_id}{ext}"
     sha256_hex = hashlib.sha256(data).hexdigest()
 
-    storage_service.save_bytes(storage_path, data, raw_mime)
+    await asyncio.to_thread(storage_service.save_bytes, storage_path, data, raw_mime)
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     doc_record = DocumentRecord(
@@ -129,7 +147,7 @@ async def submit_voice_text(
     hint = f"voice:{clean_transcript}"
     mime_type = "text/plain; charset=utf-8"
 
-    storage_service.save_bytes(storage_path, data, mime_type)
+    await asyncio.to_thread(storage_service.save_bytes, storage_path, data, mime_type)
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     doc_record = DocumentRecord(
         id=doc_id,
@@ -168,7 +186,7 @@ async def get_document_file(
     if not doc or doc.household_id != hid:
         raise ApiError(status_code=404, code="NOT_FOUND", message="Không tìm thấy tệp chứng từ gốc.")
 
-    raw_bytes = storage_service.read_bytes(doc.storage_path, doc.preset_hint)
+    raw_bytes = await asyncio.to_thread(storage_service.read_bytes, doc.storage_path, doc.preset_hint)
     return Response(
         content=raw_bytes,
         media_type=doc.mime_type,

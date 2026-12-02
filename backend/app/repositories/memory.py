@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import threading
+import uuid
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -12,6 +15,7 @@ from backend.app.models import DocumentRecord, JobRecord
 from backend.app.services.storage import storage_service
 
 
+logger = logging.getLogger(__name__)
 AGENT_DATA_DIR = Path(__file__).resolve().parent.parent.parent.parent / "agent" / "data"
 STATE_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "keiki_runtime_state.json"
 
@@ -27,7 +31,7 @@ class MemoryRepo:
     MAX_TRANSACTIONS_PER_HOUSEHOLD = 2500
     MAX_DOCUMENTS_PER_HOUSEHOLD = 1000
 
-    def __init__(self, persist: bool = True) -> None:
+    def __init__(self, persist: bool = True, state_file: Path | None = None) -> None:
         self.documents: dict[str, DocumentRecord] = {}
         self.transactions: dict[str, Transaction] = {}
         self.jobs: dict[str, JobRecord] = {}
@@ -38,13 +42,18 @@ class MemoryRepo:
         self.locked_periods: dict[str, dict[str, str]] = {}
         self.household_info: dict[str, str] = {}
         self._persistence_enabled: bool = persist
+        self._state_file: Path = state_file or STATE_FILE
+        self._lock = threading.RLock()
+        self._last_tx_chunks: int = 0
+        self._last_doc_chunks: int = 0
         self._firestore_db: Any = None
         if persist and os.environ.get("GCP_PROJECT", "").strip():
             try:
                 from google.cloud import firestore
 
                 self._firestore_db = firestore.Client(project=os.environ.get("GCP_PROJECT", "").strip())
-            except Exception:
+            except Exception as exc:
+                logger.warning("Firestore client initialization warning: %s", exc)
                 self._firestore_db = None
         self._load_reference_data()
         self._load_snapshot()
@@ -88,13 +97,17 @@ class MemoryRepo:
                 if meta_snap.exists:
                     meta_payload = meta_snap.to_dict() or {}
                     if meta_payload.get("split_mode"):
+                        tx_cnt = int(meta_payload.get("tx_chunk_count", 0))
+                        doc_cnt = int(meta_payload.get("doc_chunk_count", 0))
+                        self._last_tx_chunks = tx_cnt
+                        self._last_doc_chunks = doc_cnt
                         txs_merged: dict[str, Any] = {}
-                        for idx in range(int(meta_payload.get("tx_chunk_count", 0))):
+                        for idx in range(tx_cnt):
                             c_snap = col.document(f"tx_chunk_{idx}").get()
                             if c_snap.exists:
                                 txs_merged.update((c_snap.to_dict() or {}).get("items") or {})
                         docs_merged: dict[str, Any] = {}
-                        for idx in range(int(meta_payload.get("doc_chunk_count", 0))):
+                        for idx in range(doc_cnt):
                             c_snap = col.document(f"doc_chunk_{idx}").get()
                             if c_snap.exists:
                                 docs_merged.update((c_snap.to_dict() or {}).get("items") or {})
@@ -107,15 +120,15 @@ class MemoryRepo:
                         }
                         self._apply_snapshot_payload(full_payload)
                         return
-            except Exception:
-                pass
-        if not STATE_FILE.exists():
+            except Exception as exc:
+                logger.warning("Firestore snapshot load warning: %s", exc)
+        if not self._state_file.exists():
             return
         try:
-            payload = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            payload = json.loads(self._state_file.read_text(encoding="utf-8"))
             self._apply_snapshot_payload(payload)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Local state file load warning: %s", exc)
 
     def _apply_snapshot_payload(self, payload: dict[str, Any]) -> None:
         for hid, hh in (payload.get("households") or {}).items():
@@ -166,75 +179,99 @@ class MemoryRepo:
     def _save_snapshot(self) -> None:
         if not self._persistence_enabled:
             return
-        households_snap = {
-            hid: (
-                {**hh, "token_version": str(get_household_token_version(hid))}
-                if get_household_token_version(hid) > 1 or "token_version" in hh
-                else dict(hh)
-            )
-            for hid, hh in self.households.items()
-        }
-        users_snap = {}
-        for phone, usr in self.users.items():
-            u_copy = dict(usr)
-            hid_str = str(u_copy.get("household_id") or "")
-            if hid_str and (get_household_token_version(hid_str) > 1 or "token_version" in u_copy):
-                u_copy["token_version"] = str(
-                    max(int(u_copy.get("token_version") or 1), get_household_token_version(hid_str))
+        with self._lock:
+            households_snap = {
+                hid: (
+                    {**hh, "token_version": str(get_household_token_version(hid))}
+                    if get_household_token_version(hid) > 1 or "token_version" in hh
+                    else dict(hh)
                 )
-            users_snap[phone] = u_copy
-
-        docs_snap = {k: v.model_dump() for k, v in self.documents.items()}
-        txs_snap = {k: v.model_dump() for k, v in self.transactions.items()}
-        payload = {
-            "households": households_snap,
-            "users": users_snap,
-            "documents": docs_snap,
-            "transactions": txs_snap,
-            "locked_periods": self.locked_periods,
-        }
-        serialized = json.dumps(payload, ensure_ascii=False)
-        if self._firestore_db is not None:
-            try:
-                col = self._firestore_db.collection("keiki_state")
-                if len(serialized.encode("utf-8")) < 950_000:
-                    col.document("runtime_snapshot").set(payload)
-                else:
-                    tx_chunks = self._chunk_dict_by_bytes(txs_snap)
-                    doc_chunks = self._chunk_dict_by_bytes(docs_snap)
-                    for idx, chunk in enumerate(tx_chunks):
-                        col.document(f"tx_chunk_{idx}").set({"items": chunk})
-                    for idx, chunk in enumerate(doc_chunks):
-                        col.document(f"doc_chunk_{idx}").set({"items": chunk})
-                    col.document("meta_snapshot").set(
-                        {
-                            "split_mode": True,
-                            "tx_chunk_count": len(tx_chunks),
-                            "doc_chunk_count": len(doc_chunks),
-                            "households": households_snap,
-                            "users": users_snap,
-                            "locked_periods": self.locked_periods,
-                        }
+                for hid, hh in self.households.items()
+            }
+            users_snap = {}
+            for phone, usr in self.users.items():
+                u_copy = dict(usr)
+                hid_str = str(u_copy.get("household_id") or "")
+                if hid_str and (get_household_token_version(hid_str) > 1 or "token_version" in u_copy):
+                    u_copy["token_version"] = str(
+                        max(int(u_copy.get("token_version") or 1), get_household_token_version(hid_str))
                     )
-                    col.document("runtime_snapshot").set({"split_mode": True, "meta_doc": "meta_snapshot"})
-            except Exception:
-                pass
-        try:
-            STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-            tmp_path = STATE_FILE.with_suffix(".tmp")
-            tmp_path.write_text(serialized, encoding="utf-8")
-            os.replace(tmp_path, STATE_FILE)
-        except Exception:
-            pass
+                users_snap[phone] = u_copy
+
+            docs_snap = {k: v.model_dump() for k, v in self.documents.items()}
+            txs_snap = {k: v.model_dump() for k, v in self.transactions.items()}
+            payload = {
+                "households": households_snap,
+                "users": users_snap,
+                "documents": docs_snap,
+                "transactions": txs_snap,
+                "locked_periods": self.locked_periods,
+            }
+            serialized = json.dumps(payload, ensure_ascii=False)
+            if self._firestore_db is not None:
+                try:
+                    col = self._firestore_db.collection("keiki_state")
+                    if len(serialized.encode("utf-8")) < 950_000:
+                        col.document("runtime_snapshot").set(payload)
+                        for idx in range(self._last_tx_chunks):
+                            del_fn = getattr(col.document(f"tx_chunk_{idx}"), "delete", None)
+                            if callable(del_fn):
+                                del_fn()
+                        for idx in range(self._last_doc_chunks):
+                            del_fn = getattr(col.document(f"doc_chunk_{idx}"), "delete", None)
+                            if callable(del_fn):
+                                del_fn()
+                        self._last_tx_chunks = 0
+                        self._last_doc_chunks = 0
+                    else:
+                        tx_chunks = self._chunk_dict_by_bytes(txs_snap)
+                        doc_chunks = self._chunk_dict_by_bytes(docs_snap)
+                        for idx, chunk in enumerate(tx_chunks):
+                            col.document(f"tx_chunk_{idx}").set({"items": chunk})
+                        for idx in range(len(tx_chunks), self._last_tx_chunks):
+                            del_fn = getattr(col.document(f"tx_chunk_{idx}"), "delete", None)
+                            if callable(del_fn):
+                                del_fn()
+                        for idx, chunk in enumerate(doc_chunks):
+                            col.document(f"doc_chunk_{idx}").set({"items": chunk})
+                        for idx in range(len(doc_chunks), self._last_doc_chunks):
+                            del_fn = getattr(col.document(f"doc_chunk_{idx}"), "delete", None)
+                            if callable(del_fn):
+                                del_fn()
+                        self._last_tx_chunks = len(tx_chunks)
+                        self._last_doc_chunks = len(doc_chunks)
+                        col.document("meta_snapshot").set(
+                            {
+                                "split_mode": True,
+                                "tx_chunk_count": len(tx_chunks),
+                                "doc_chunk_count": len(doc_chunks),
+                                "households": households_snap,
+                                "users": users_snap,
+                                "locked_periods": self.locked_periods,
+                            }
+                        )
+                        col.document("runtime_snapshot").set({"split_mode": True, "meta_doc": "meta_snapshot"})
+                except Exception as exc:
+                    logger.warning("Firestore snapshot save warning: %s", exc)
+            try:
+                self._state_file.parent.mkdir(parents=True, exist_ok=True)
+                tmp_path = self._state_file.with_name(f"{self._state_file.name}.{uuid.uuid4().hex[:8]}.tmp")
+                tmp_path.write_text(serialized, encoding="utf-8")
+                os.replace(tmp_path, self._state_file)
+            except Exception as exc:
+                logger.warning("Local state file save warning: %s", exc)
 
     def reset_to_seed(self) -> None:
         """Reset all runtime state and reload only reference catalogs."""
-        self._load_reference_data()
-        try:
-            if STATE_FILE.exists():
-                STATE_FILE.unlink()
-        except Exception:
-            pass
+        with self._lock:
+            self._load_reference_data()
+            self._last_tx_chunks = 0
+            self._last_doc_chunks = 0
+            try:
+                if self._state_file.exists():
+                    self._state_file.unlink()
+            except Exception as exc:
+                logger.warning("State file cleanup warning: %s", exc)
 
     @staticmethod
     def _evict_oldest_if_full(store: dict, max_items: int, protected_keys: set[str] | None = None) -> list[Any]:
@@ -461,6 +498,10 @@ class MemoryRepo:
             ):
                 if isinstance(ev, DocumentRecord):
                     evicted_docs.append(ev)
+            if len(self.documents) >= self.MAX_DOCUMENTS * 2:
+                for ev in self._evict_oldest_if_full(self.documents, self.MAX_DOCUMENTS * 2):
+                    if isinstance(ev, DocumentRecord):
+                        evicted_docs.append(ev)
             for ev in evicted_docs:
                 if ev.storage_path and not any(
                     d.storage_path == ev.storage_path for d in self.documents.values()
@@ -525,6 +566,8 @@ class MemoryRepo:
                 k for k, t in self.transactions.items() if t.household_id and t.household_id != tx.household_id
             }
             self._evict_oldest_if_full(self.transactions, self.MAX_TRANSACTIONS, protected_keys=other_tenant_txs)
+            if len(self.transactions) >= self.MAX_TRANSACTIONS * 2:
+                self._evict_oldest_if_full(self.transactions, self.MAX_TRANSACTIONS * 2)
         self.transactions[tx.id] = tx
         self._save_snapshot()
         return tx

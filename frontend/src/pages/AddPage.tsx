@@ -40,7 +40,21 @@ export function AddPage({
   const transferInputRef = useRef<HTMLInputElement | null>(null);
   const mobileAudioInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {
+        // ignore stop errors on unmount
+      }
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
 
   const { events, isRunning, finalDecision, resultTransaction } = useJobStream(
     activeJobId,
@@ -124,18 +138,30 @@ export function AddPage({
       return;
     }
 
-    if (!navigator.mediaDevices?.getUserMedia) {
+    setErrorMsg(null);
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
       setVoiceBoxOpen(true);
+      setErrorMsg(
+        'Trình duyệt chỉ cho phép bật Micro trực tiếp trên kết nối HTTPS hoặc localhost. Cô/chú có thể gõ câu nói bên dưới hoặc chọn nút "Tải file âm thanh ĐT".'
+      );
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceBoxOpen(true);
+      setErrorMsg(
+        'Trình duyệt này chưa hỗ trợ ghi âm Micro trực tiếp. Cô/chú có thể gõ câu nói bên dưới hoặc tải file âm thanh từ điện thoại.'
+      );
       return;
     }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/mp4')
-          ? 'audio/mp4'
-          : '';
+      mediaStreamRef.current = stream;
+      const mimeType =
+        ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(
+          (cand) => MediaRecorder.isTypeSupported(cand)
+        ) || '';
       const recorder = mimeType
         ? new MediaRecorder(stream, { mimeType })
         : new MediaRecorder(stream);
@@ -145,19 +171,31 @@ export function AddPage({
       };
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(audioChunksRef.current, {
-          type: recorder.mimeType || 'audio/webm',
-        });
+        mediaStreamRef.current = null;
+        const rawType = recorder.mimeType || mimeType || 'audio/webm';
+        const baseMime = rawType.split(';')[0].trim().toLowerCase() || 'audio/webm';
+        const ext = baseMime.includes('mp4') ? 'm4a' : baseMime.includes('ogg') ? 'ogg' : 'webm';
+        const blob = new Blob(audioChunksRef.current, { type: baseMime });
         if (blob.size > 100) {
-          await handleFileUpload(blob, 'audio', 'ghi_am_giao_dich.webm');
+          await handleFileUpload(blob, 'audio', `ghi_am_giao_dich.${ext}`);
         }
       };
       mediaRecorderRef.current = recorder;
       recorder.start();
       setIsRecording(true);
       setVoiceBoxOpen(true);
-    } catch {
+    } catch (err) {
       setVoiceBoxOpen(true);
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setErrorMsg(
+          'Quyền sử dụng Micro bị từ chối. Vui lòng cấp quyền Micro trong cài đặt trình duyệt hoặc nhập câu nói ở ô bên dưới.'
+        );
+      } else {
+        setErrorMsg(
+          'Không mở được Micro trên thiết bị này. Cô/chú hãy gõ câu nói bên dưới hoặc tải file ghi âm từ điện thoại.'
+        );
+      }
     }
   };
 
@@ -302,7 +340,13 @@ export function AddPage({
             <button
               type="button"
               disabled={isUploading || isRunning}
-              onClick={() => setVoiceBoxOpen((v) => !v)}
+              onClick={() => {
+                if (isRecording) {
+                  void startOrStopMic();
+                } else {
+                  setVoiceBoxOpen((v) => !v);
+                }
+              }}
               className={`card-interactive group flex cursor-pointer items-center gap-4 rounded-2xl border p-4 text-left transition ${
                 isRecording
                   ? 'border-[#B91C1C] bg-red-50 text-[#B91C1C] shadow-md shadow-red-900/10 dark:border-red-500/60 dark:bg-red-950/60 dark:text-red-300'

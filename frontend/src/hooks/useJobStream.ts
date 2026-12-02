@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/endpoints';
 import type { JobEventRecord, Transaction } from '../types/contract';
 
@@ -7,6 +7,11 @@ export function useJobStream(jobId: string | null, onFinished?: (tx?: Transactio
   const [isRunning, setIsRunning] = useState(false);
   const [finalDecision, setFinalDecision] = useState<'recorded' | 'needs_review' | null>(null);
   const [resultTransaction, setResultTransaction] = useState<Transaction | null>(null);
+  const onFinishedRef = useRef(onFinished);
+
+  useEffect(() => {
+    onFinishedRef.current = onFinished;
+  }, [onFinished]);
 
   useEffect(() => {
     if (!jobId) {
@@ -24,6 +29,16 @@ export function useJobStream(jobId: string | null, onFinished?: (tx?: Transactio
 
     let closed = false;
     let pollTimer: number | null = null;
+    let finishedFired = false;
+    let consecutiveFailures = 0;
+
+    const notifyFinishedOnce = (tx?: Transaction | null) => {
+      if (finishedFired) return;
+      finishedFired = true;
+      if (onFinishedRef.current) {
+        onFinishedRef.current(tx || undefined);
+      }
+    };
 
     const handleEvent = (ev: JobEventRecord) => {
       setEvents((prev) => {
@@ -44,9 +59,7 @@ export function useJobStream(jobId: string | null, onFinished?: (tx?: Transactio
         if (tx) {
           setResultTransaction(tx);
         }
-        if (onFinished) {
-          onFinished(tx || undefined);
-        }
+        notifyFinishedOnce(tx);
       }
     };
 
@@ -55,19 +68,50 @@ export function useJobStream(jobId: string | null, onFinished?: (tx?: Transactio
         if (closed) return;
         try {
           const job = await api.getJob(jobId);
+          consecutiveFailures = 0;
           for (const ev of job.events) {
             handleEvent(ev);
           }
-          if (job.status !== 'done' && job.status !== 'error' && !closed) {
+          if (job.status === 'done' || job.status === 'error') {
+            setIsRunning(false);
+            if (!finishedFired && job.status === 'error') {
+              handleEvent({
+                job_id: jobId,
+                seq: (job.events[job.events.length - 1]?.seq || 0) + 1,
+                step: 'error',
+                status: 'error',
+                message: job.error || 'Quá trình xử lý chứng từ gặp sự cố.',
+                data: {},
+              });
+            }
+            return;
+          }
+          if (!closed) {
             pollTimer = window.setTimeout(poll, 700);
           }
-        } catch {
-          if (!closed) {
-            pollTimer = window.setTimeout(poll, 1200);
+        } catch (err) {
+          consecutiveFailures += 1;
+          if (consecutiveFailures >= 10 || closed) {
+            setIsRunning(false);
+            if (!closed) {
+              handleEvent({
+                job_id: jobId,
+                seq: 999,
+                step: 'error',
+                status: 'error',
+                message:
+                  err instanceof Error
+                    ? err.message
+                    : 'Mất kết nối theo dõi tiến trình xử lý.',
+                data: {},
+              });
+            }
+            return;
           }
+          pollTimer = window.setTimeout(poll, 1200);
         }
       };
-      poll();
+      void poll();
     };
 
     const es = new EventSource(`/api/jobs/${jobId}/stream`);
@@ -84,7 +128,7 @@ export function useJobStream(jobId: string | null, onFinished?: (tx?: Transactio
     };
     es.onerror = () => {
       es.close();
-      if (!closed) {
+      if (!closed && !finishedFired) {
         startPolling();
       }
     };

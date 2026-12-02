@@ -33,6 +33,7 @@ export const vi = {
     phan_phoi_hang_hoa: 'Thương mại / Phân phối hàng hóa (Thuế 1,5%)',
     san_xuat_van_tai_an_uong: 'Sản xuất / Vận tải / F&B (Thuế 4,5%)',
     dich_vu_xay_dung: 'Dịch vụ / Tư vấn / Lưu trú (Thuế 7%)',
+    cho_thue_tai_san: 'Cho thuê tài sản, mặt bằng (Thuế 10%)',
     kinh_doanh_khac: 'Hoạt động kinh doanh khác (Thuế 3%)',
     khong_tinh_thue: 'Chi phí sản xuất kinh doanh (Sổ S2c-HKD)',
   },

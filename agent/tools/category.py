@@ -1,7 +1,15 @@
 from __future__ import annotations
 
+import re
 from agent.normalize import normalize_text
 from agent.schemas import CategoryType, ExtractionResult, TaxGroupType
+
+
+def _has_word_phrase(text: str, phrases: list[str]) -> bool:
+    if not text or not phrases:
+        return False
+    pattern = rf"(?:^|\s)(?:{'|'.join(re.escape(p) for p in phrases)})(?:\s|$)"
+    return bool(re.search(pattern, text))
 
 
 def classify_category_and_tax(ext: ExtractionResult) -> tuple[CategoryType | None, TaxGroupType]:
@@ -20,27 +28,68 @@ def classify_category_and_tax(ext: ExtractionResult) -> tuple[CategoryType | Non
     if tx_type == "expense":
         cat: CategoryType = ext.category or "nhap_hang"
         if ext.category not in ("nhap_hang", "chi_phi_van_hanh", "luong", "thue_phi", "chi_khac"):
-            if any(k in combined_text for k in ["dien", "nuoc", "internet", "mat bang", "gas", "rac"]):
+            if _has_word_phrase(combined_text, ["dien", "nuoc", "internet", "mat bang", "gas", "rac"]):
                 cat = "chi_phi_van_hanh"
-            elif any(k in combined_text for k in ["luong", "phu cap", "nhan vien", "cong nhat"]):
+            elif _has_word_phrase(combined_text, ["luong", "phu cap", "nhan vien", "cong nhat"]):
                 cat = "luong"
-            elif any(k in combined_text for k in ["thue", "le phi", "mon bai"]):
+            elif _has_word_phrase(combined_text, ["thue", "le phi", "mon bai"]):
                 cat = "thue_phi"
             else:
                 cat = "nhap_hang"
         return cat, "khong_tinh_thue"
 
-    # Revenue classification under Circular 152/2025/TT-BTC
+    # Revenue classification under Circular 152/2025/TT-BTC & Circular 40/2021/TT-BTC
     cat_rev: CategoryType = ext.category if ext.category in ("ban_hang", "dich_vu", "an_uong", "thu_khac") else "ban_hang"
-    if any(k in combined_text for k in ["mi quang", "bun bo", "ca phe", "to", "ly", "quan an", "com", "banh trang", "an uong"]):
+
+    # Honor explicit user/form tax_group if provided for revenue
+    if ext.tax_group and ext.tax_group != "khong_tinh_thue":
+        if ext.tax_group == "cho_thue_tai_san":
+            return "dich_vu", "cho_thue_tai_san"
+        if ext.tax_group == "san_xuat_van_tai_an_uong":
+            return "an_uong" if cat_rev == "an_uong" else cat_rev, "san_xuat_van_tai_an_uong"
+        if ext.tax_group == "dich_vu_xay_dung":
+            return "dich_vu" if cat_rev != "dich_vu" else cat_rev, "dich_vu_xay_dung"
+        if ext.tax_group == "kinh_doanh_khac":
+            return cat_rev, "kinh_doanh_khac"
+        if ext.tax_group == "phan_phoi_hang_hoa":
+            return cat_rev, "phan_phoi_hang_hoa"
+
+    if _has_word_phrase(
+        combined_text,
+        ["cho thue mat bang", "cho thue nha", "cho thue tai san", "cho thue kho", "cho thue xe", "thue mat bang", "cho thue"],
+    ):
+        return "dich_vu", "cho_thue_tai_san"  # 10% (5% VAT + 5% PIT)
+
+    if _has_word_phrase(
+        combined_text,
+        [
+            "mi quang",
+            "bun bo",
+            "ca phe",
+            "nuoc mia",
+            "banh trang thit heo",
+            "quan an",
+            "com",
+            "banh trang",
+            "an uong",
+            "to mi",
+            "to bun",
+            "to pho",
+            "ly ca phe",
+            "ly tra",
+        ],
+    ) or bool(re.search(r"\b\d+\s+(?:to|ly)\b", combined_text)):
         cat_rev = "an_uong"
         return cat_rev, "san_xuat_van_tai_an_uong"  # 4.5% (3% VAT + 1.5% PIT)
 
-    if any(k in combined_text for k in ["dich vu", "luu tru", "homestay", "giat ui", "cho thue", "du lich"]):
+    if _has_word_phrase(
+        combined_text,
+        ["dich vu", "luu tru", "homestay", "giat ui", "du lich", "thiet ke", "tu van", "xay dung"],
+    ):
         cat_rev = "dich_vu"
         return cat_rev, "dich_vu_xay_dung"  # 7% (5% VAT + 2% PIT)
 
-    tax_grp: TaxGroupType = ext.tax_group if ext.tax_group and ext.tax_group != "khong_tinh_thue" else "phan_phoi_hang_hoa"
+    tax_grp: TaxGroupType = "phan_phoi_hang_hoa"
     if cat_rev == "an_uong":
         tax_grp = "san_xuat_van_tai_an_uong"
     elif cat_rev == "dich_vu":
