@@ -80,11 +80,11 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
   if (reviewItems.length === 0) {
     return (
       <Card className="p-10 text-center">
-        <AppIcon name="task_alt" className="mx-auto text-5xl text-[#0B6E54]" />
-        <h3 className="font-heading mt-3 text-xl font-bold text-[#111625]">
+        <AppIcon name="task_alt" className="mx-auto text-5xl text-[#0B6E54] dark:text-emerald-400" />
+        <h3 className="font-heading mt-3 text-xl font-bold text-foreground">
           Tất cả chứng từ đã được kiểm tra rõ ràng
         </h3>
-        <p className="mx-auto mt-1 max-w-md text-sm text-[#475569]">
+        <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
           Hiện không có hóa đơn hay chuyển khoản nào nghi trùng hoặc bất thường cần hỏi lại cô/chú.
         </p>
       </Card>
@@ -94,22 +94,22 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
   return (
     <div className="space-y-5">
       {reviewError && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-[#B91C1C]">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-[#B91C1C] dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300">
           {reviewError}
         </div>
       )}
 
-      <Card className="border-[#B91C1C]/25 bg-gradient-to-r from-[#FFF8F8] via-white to-[#FFF8F8] p-4 shadow-xs sm:p-5">
+      <Card className="border-[#B91C1C]/25 bg-gradient-to-r from-[#FFF8F8] via-white to-[#FFF8F8] p-4 shadow-xs sm:p-5 dark:border-red-500/30 dark:from-red-950/35 dark:via-card dark:to-red-950/35">
         <div className="flex items-start gap-3">
-          <div className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-100 text-[#B91C1C]">
+          <div className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-100 text-[#B91C1C] dark:bg-red-950/70 dark:text-red-300">
             <AppIcon name="notification_important" className="text-xl" />
-            <span className="audit-live-dot -top-1 -right-1 absolute h-2.5 w-2.5 rounded-full bg-[#B91C1C]" />
+            <span className="audit-live-dot -top-1 -right-1 absolute h-2.5 w-2.5 rounded-full bg-[#B91C1C] dark:bg-red-400" />
           </div>
           <div className="min-w-0">
-            <h2 className="font-heading text-lg font-bold text-[#111625]">
+            <h2 className="font-heading text-lg font-bold text-foreground">
               Keiki cần hỏi lại cô/chú ({reviewItems.length} chứng từ)
             </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               Nguyên tắc an toàn: Khi nghi ngờ trùng chéo hóa đơn – chuyển khoản hoặc giá tăng đột
               biến, Keiki luôn hỏi ý kiến cô/chú trước khi ghi sổ.
             </p>
@@ -130,18 +130,18 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.36, delay: Math.min(index * 0.08, 0.32), ease: [0.16, 1, 0.3, 1] }}
           >
-          <Card className="card-interactive gap-0 overflow-hidden border-[#B91C1C]/45 py-0 shadow-sm">
+          <Card className="card-interactive gap-0 overflow-hidden border-[#B91C1C]/45 py-0 shadow-sm dark:border-red-500/40">
             {/* Proactive Question Header with Read-Aloud Button */}
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border bg-[#FEF08A]/55 p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border bg-[#FEF08A]/55 p-4 sm:p-5 dark:bg-amber-950/45">
               <div className="min-w-0 flex-1">
-                <h3 className="font-heading text-base font-bold leading-snug text-[#111625]">
+                <h3 className="font-heading text-base font-bold leading-snug text-foreground">
                   "{tx.clarification_question || tx.warnings[0]?.message}"
                 </h3>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <Badge variant="destructive" className="font-mono text-xs">
                     Chứng từ #{index + 1} / {reviewItems.length}
                   </Badge>
-                  <span className="text-xs font-medium text-[#475569]">
+                  <span className="text-xs font-medium text-muted-foreground">
                     Câu hỏi xác minh tự động từ Keiki
                   </span>
                 </div>
@@ -163,20 +163,20 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
               {/* Left: Original Document Image Preview */}
               <div className="min-w-0 lg:col-span-5">
                 {tx.document_id ? (
-                  <div className="overflow-hidden rounded-xl bg-[#F6F8FB] p-3">
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#475569]">
+                  <div className="overflow-hidden rounded-xl bg-muted/55 p-3">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-muted-foreground">
                       <span className="font-mono">{tx.document_id}</span>
-                      <Badge variant="outline" className="text-[#2E2396]">
+                      <Badge variant="outline" className="text-[#2E2396] dark:text-indigo-300">
                         {tx.payment_method === 'transfer' ? 'Ảnh chuyển khoản' : 'Ảnh hóa đơn giấy'}
                       </Badge>
                     </div>
                     {brokenImgIds[tx.id] ? (
-                      <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-white px-4 py-8 text-center">
-                        <AppIcon name="receipt_long" className="text-3xl text-[#2E2396]" />
-                        <p className="text-xs font-bold text-[#111625]">
+                      <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-4 py-8 text-center">
+                        <AppIcon name="receipt_long" className="text-3xl text-[#2E2396] dark:text-indigo-400" />
+                        <p className="text-xs font-bold text-foreground">
                           Không thể tải ảnh chứng từ gốc
                         </p>
-                        <p className="text-xs text-[#475569]">
+                        <p className="text-xs text-muted-foreground">
                           Số tiền đối soát: {formatVnd(tx.amount_vnd)} • {formatDateVi(tx.date)}
                         </p>
                       </div>
@@ -192,7 +192,7 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-xl bg-[#F6F8FB] p-6 text-center text-sm text-[#475569]">
+                  <div className="rounded-xl bg-muted/55 p-6 text-center text-sm text-muted-foreground">
                     Chứng từ ghi âm / văn bản
                   </div>
                 )}
@@ -206,7 +206,7 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                     {tx.warnings.map((w, idx) => (
                       <div
                         key={idx}
-                        className="flex items-start gap-2 rounded-xl bg-red-50/90 px-3.5 py-2.5 text-xs font-semibold text-[#B91C1C]"
+                        className="flex items-start gap-2 rounded-xl bg-red-50/90 px-3.5 py-2.5 text-xs font-semibold text-[#B91C1C] dark:bg-red-950/50 dark:text-red-300"
                       >
                         <AppIcon name="warning" className="mt-0.5 shrink-0 text-base" />
                         <span>
@@ -218,12 +218,12 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
 
                   {/* Side-by-Side Comparison when CROSS_DUPLICATE is detected */}
                   {isCrossDup && origTx && (
-                    <div className="rounded-xl bg-[#E8ECF6]/75 p-3.5 text-xs">
-                      <div className="inline-flex items-center gap-1.5 font-bold text-[#2E2396]">
+                    <div className="rounded-xl bg-[#E8ECF6]/75 p-3.5 text-xs dark:bg-indigo-950/50">
+                      <div className="inline-flex items-center gap-1.5 font-bold text-[#2E2396] dark:text-indigo-300">
                         <AppIcon name="link" className="text-base" />
                         Đối chiếu với Hóa đơn gốc đã ghi sổ trước đó (Mã #{origTx.id}):
                       </div>
-                      <div className="mt-2 grid grid-cols-1 gap-1.5 text-[#111625] sm:grid-cols-2">
+                      <div className="mt-2 grid grid-cols-1 gap-1.5 text-foreground sm:grid-cols-2">
                         <div>
                           • Đối tác: <strong>{origTx.counterparty}</strong>
                         </div>
@@ -240,27 +240,27 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
 
                   {/* Extracted Fields */}
                   {editingId === tx.id ? (
-                    <div className="space-y-3 rounded-xl bg-[#F6F8FB] p-4">
+                    <div className="space-y-3 rounded-xl bg-muted/55 p-4">
                       <div>
-                        <label className="block text-xs font-bold text-[#111625]">
+                        <label className="block text-xs font-bold text-foreground">
                           Sửa tên đối tác / diễn giải:
                         </label>
                         <Input
                           type="text"
                           value={editCounterparty}
                           onChange={(e) => setEditCounterparty(e.target.value)}
-                          className="mt-1 bg-white font-semibold"
+                          className="mt-1 bg-card font-semibold"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-[#111625]">
+                        <label className="block text-xs font-bold text-foreground">
                           Sửa tổng số tiền (VND):
                         </label>
                         <Input
                           type="number"
                           value={editAmount}
                           onChange={(e) => setEditAmount(e.target.value)}
-                          className="mt-1 bg-white font-mono text-base font-bold text-[#2E2396]"
+                          className="mt-1 bg-card font-mono text-base font-bold text-[#2E2396] dark:text-indigo-300"
                         />
                       </div>
                       <div className="flex flex-wrap gap-2">
@@ -283,13 +283,13 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                       </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-3 rounded-xl bg-[#F6F8FB] p-4 text-sm sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 rounded-xl bg-muted/55 p-4 text-sm sm:grid-cols-2">
                       <div>
-                        <span className="text-xs text-[#475569]">Đối tác / Cửa hàng:</span>
+                        <span className="text-xs text-muted-foreground">Đối tác / Cửa hàng:</span>
                         <div
-                          className={`mt-0.5 font-bold text-[#111625] ${
+                          className={`mt-0.5 font-bold text-foreground ${
                             (tx.confidence?.counterparty ?? 1) < 0.85
-                              ? 'inline-block rounded bg-[#FEF08A] px-1.5 py-0.5'
+                              ? 'inline-block rounded bg-[#FEF08A] px-1.5 py-0.5 dark:bg-amber-500/25 dark:text-amber-200'
                               : ''
                           }`}
                         >
@@ -297,22 +297,22 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                         </div>
                       </div>
                       <div>
-                        <span className="text-xs text-[#475569]">Tổng số tiền đọc được:</span>
+                        <span className="text-xs text-muted-foreground">Tổng số tiền đọc được:</span>
                         <div>
-                          <span className="mt-0.5 inline-block rounded bg-[#FEF08A]/75 px-2 py-0.5 font-mono text-base font-extrabold text-[#B91C1C] tabular-nums">
+                          <span className="mt-0.5 inline-block rounded bg-[#FEF08A]/75 px-2 py-0.5 font-mono text-base font-extrabold text-[#B91C1C] tabular-nums dark:bg-amber-500/20 dark:text-red-300">
                             {formatVnd(tx.amount_vnd)}
                           </span>
                         </div>
                       </div>
                       <div>
-                        <span className="text-xs text-[#475569]">Ngày chứng từ:</span>
-                        <div className="mt-0.5 font-mono font-semibold text-[#111625]">
+                        <span className="text-xs text-muted-foreground">Ngày chứng từ:</span>
+                        <div className="mt-0.5 font-mono font-semibold text-foreground">
                           {formatDateVi(tx.date)}
                         </div>
                       </div>
                       <div>
-                        <span className="text-xs text-[#475569]">Nhóm ngành &amp; Sổ kế toán:</span>
-                        <div className="mt-0.5 text-xs font-semibold text-[#111625]">
+                        <span className="text-xs text-muted-foreground">Nhóm ngành &amp; Sổ kế toán:</span>
+                        <div className="mt-0.5 text-xs font-semibold text-foreground">
                           {vi.taxGroupLabels[tx.tax_group]}
                         </div>
                       </div>

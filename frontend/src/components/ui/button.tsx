@@ -7,19 +7,19 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground shadow-xs hover:bg-[#231978]",
-        emerald: "bg-[#0B6E54] text-white shadow-xs hover:bg-[#085742]",
+        default: "bg-primary text-primary-foreground shadow-xs hover:bg-[#231978] dark:hover:bg-indigo-500",
+        emerald: "bg-[#0B6E54] text-white shadow-xs hover:bg-[#085742] dark:bg-emerald-600 dark:hover:bg-emerald-500",
         outline:
-          "border-border bg-white text-foreground hover:bg-muted/80 hover:border-[#2E2396]/40 aria-expanded:bg-muted aria-expanded:text-foreground",
+          "border-border bg-card text-foreground hover:bg-muted/80 hover:border-[#2E2396]/40 dark:hover:border-indigo-400/50 aria-expanded:bg-muted aria-expanded:text-foreground",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-slate-200/80 aria-expanded:bg-secondary",
+          "bg-secondary text-secondary-foreground hover:bg-slate-200/80 dark:hover:bg-slate-700/80 aria-expanded:bg-secondary",
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
         destructive:
-          "border-[#B91C1C]/30 bg-red-50 text-[#B91C1C] hover:bg-red-100 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
+          "border-[#B91C1C]/30 bg-red-50 text-[#B91C1C] hover:bg-red-100 dark:border-red-500/35 dark:bg-red-950/60 dark:text-red-300 dark:hover:bg-red-950/90 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
         "destructive-solid":
           "bg-[#B91C1C] text-white shadow-xs hover:bg-[#991B1B]",
-        link: "text-primary underline-offset-4 hover:underline",
+        link: "text-primary underline-offset-4 hover:underline dark:text-indigo-300",
       },
       size: {
         default:

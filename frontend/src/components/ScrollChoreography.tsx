@@ -79,7 +79,7 @@ export function ScrollChapterRail({
       exit={{ opacity: 0, x: -12 }}
       transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
       aria-label="Mục lục chương"
-      className="fixed top-1/2 left-3 z-40 hidden -translate-y-1/2 flex-col gap-1.5 rounded-2xl border border-border bg-white/95 p-1.5 shadow-sm backdrop-blur min-[1320px]:flex"
+      className="fixed top-1/2 left-3 z-40 hidden -translate-y-1/2 flex-col gap-1.5 rounded-2xl border border-border bg-card/95 p-1.5 shadow-sm backdrop-blur min-[1320px]:flex"
     >
       {chapters.map((ch) => {
         const isActive = activeId === ch.id;
@@ -91,18 +91,18 @@ export function ScrollChapterRail({
             aria-label={`${ch.roman}. ${ch.label}`}
             onClick={() => onNavigate(ch.id)}
             className={`group relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl font-mono text-xs font-bold transition-colors ${
-              isActive ? 'text-white' : 'text-[#475569] hover:text-[#111625]'
+              isActive ? 'text-white' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             {isActive && (
               <motion.span
                 layoutId="chapter-rail-active"
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                className="absolute inset-0 rounded-xl bg-[#2E2396]"
+                className="absolute inset-0 rounded-xl bg-[#2E2396] dark:bg-indigo-600"
               />
             )}
             <span className="relative z-10">{ch.roman}</span>
-            <span className="pointer-events-none absolute left-11 hidden rounded-lg border border-border bg-[#111625] px-2.5 py-1 text-xs font-medium whitespace-nowrap text-white shadow-md group-hover:block">
+            <span className="pointer-events-none absolute left-11 hidden rounded-lg border border-border bg-[#111625] px-2.5 py-1 text-xs font-medium whitespace-nowrap text-white shadow-md group-hover:block dark:bg-popover dark:text-popover-foreground">
               {ch.roman}. {ch.label}
             </span>
           </button>

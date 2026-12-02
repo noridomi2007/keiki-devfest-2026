@@ -8,11 +8,23 @@
   background-size: 100% 32px;
 }
 
+.dark .notebook-ledger {
+  background-color: #101728;
+  background-image:
+    linear-gradient(90deg, transparent 58px, rgba(248, 113, 113, 0.22) 58px, rgba(248, 113, 113, 0.22) 59px, transparent 59px),
+    linear-gradient(to bottom, transparent 31px, rgba(148, 163, 184, 0.12) 32px);
+}
+
 @media (max-width: 639px) {
   .notebook-ledger {
     background-image:
       linear-gradient(90deg, transparent 16px, rgba(185, 28, 28, 0.16) 16px, rgba(185, 28, 28, 0.16) 17px, transparent 17px),
       linear-gradient(to bottom, transparent 31px, rgba(213, 220, 232, 0.55) 32px);
+  }
+  .dark .notebook-ledger {
+    background-image:
+      linear-gradient(90deg, transparent 16px, rgba(248, 113, 113, 0.22) 16px, rgba(248, 113, 113, 0.22) 17px, transparent 17px),
+      linear-gradient(to bottom, transparent 31px, rgba(148, 163, 184, 0.12) 32px);
   }
 }
 
@@ -20,6 +32,12 @@
   background-image:
     linear-gradient(90deg, transparent 16px, rgba(185, 28, 28, 0.16) 16px, rgba(185, 28, 28, 0.16) 17px, transparent 17px),
     linear-gradient(to bottom, transparent 31px, rgba(213, 220, 232, 0.55) 32px);
+}
+
+.dark .mobile-preview-frame .notebook-ledger {
+  background-image:
+    linear-gradient(90deg, transparent 16px, rgba(248, 113, 113, 0.22) 16px, rgba(248, 113, 113, 0.22) 17px, transparent 17px),
+    linear-gradient(to bottom, transparent 31px, rgba(148, 163, 184, 0.12) 32px);
 }
 
 .reveal-block {
@@ -118,6 +136,10 @@
   -webkit-backdrop-filter: blur(16px) saturate(140%);
 }
 
+.dark .glass-surface {
+  background: rgba(18, 25, 43, 0.84);
+}
+
 @keyframes auroraDrift {
   0%, 100% {
     transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
@@ -203,6 +225,17 @@
   pointer-events: none;
 }
 
+.dark .scan-beam {
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgba(129, 140, 248, 0.18),
+    rgba(52, 211, 153, 0.24),
+    transparent
+  );
+  border-bottom-color: rgba(129, 140, 248, 0.55);
+}
+
 /* Editorial utility surfaces & reduced motion */
 
 @keyframes floatBob {
@@ -248,6 +281,12 @@
   box-shadow:
     0 14px 30px -12px rgba(46, 35, 150, 0.16),
     0 4px 12px -4px rgba(17, 22, 37, 0.08);
+}
+
+.dark .card-interactive:hover {
+  box-shadow:
+    0 16px 34px -12px rgba(0, 0, 0, 0.55),
+    0 4px 14px -4px rgba(79, 70, 229, 0.2);
 }
 
 @keyframes gradientShift {

@@ -13,6 +13,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { api, type HouseholdLoginPayload } from './api/endpoints';
+import { useTheme } from './hooks/useTheme';
 import { AgentCopilotModal } from './components/AgentCopilotModal';
 import { HouseholdProfileModal } from './components/HouseholdProfileModal';
 import { KeikiMark } from './components/KeikiMark';
@@ -38,7 +39,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('ledger');
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus | null>(null);
-  const [largeText, setLargeText] = useState(false);
+  const { isDark, toggleTheme, largeText, toggleLargeText } = useTheme();
   const [showApiModal, setShowApiModal] = useState(false);
   const [showMobileModal, setShowMobileModal] = useState(false);
   const [showAgentModal, setShowAgentModal] = useState(false);
@@ -107,14 +108,6 @@ export function App() {
     loadData();
   }, [loadData]);
 
-  useEffect(() => {
-    if (largeText) {
-      document.documentElement.classList.add('large-text-mode');
-    } else {
-      document.documentElement.classList.remove('large-text-mode');
-    }
-  }, [largeText]);
-
   const pendingCount = transactions.filter((t) => t.status === 'needs_review').length;
   const lanUrls = settingsStatus?.lan_urls || [];
 
@@ -142,8 +135,10 @@ export function App() {
   const content = !isLoggedIn ? (
     unauthView === 'landing' ? (
       <LandingPage
+        isDark={isDark}
+        onToggleTheme={toggleTheme}
         largeText={largeText}
-        onToggleLargeText={() => setLargeText((v) => !v)}
+        onToggleLargeText={toggleLargeText}
         onOpenMobileModal={() => setShowMobileModal(true)}
         onNavigateLogin={(mode = 'login') => {
           setAuthInitialMode(mode);
@@ -154,8 +149,10 @@ export function App() {
       />
     ) : (
       <LoginPage
+        isDark={isDark}
+        onToggleTheme={toggleTheme}
         largeText={largeText}
-        onToggleLargeText={() => setLargeText((v) => !v)}
+        onToggleLargeText={toggleLargeText}
         onOpenMobileModal={() => setShowMobileModal(true)}
         onBackToLanding={() => {
           setUnauthView('landing');
@@ -168,48 +165,48 @@ export function App() {
   ) : (
     <TooltipProvider>
       <div
-        className={`flex min-h-screen flex-col overflow-x-hidden bg-[#F6F8FB] text-[#111625] ${
+        className={`flex min-h-screen flex-col overflow-x-hidden bg-background text-foreground ${
           mobilePreview ? 'pb-24' : 'pb-24 lg:pb-8'
         }`}
       >
         {/* Top Header */}
-        <header className="sticky top-0 z-30 border-b border-border bg-white/95 backdrop-blur">
+        <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3">
             <div className="flex w-full min-w-0 items-center gap-2.5 sm:w-auto sm:flex-1">
               {hh?.picture ? (
                 <img
                   src={hh.picture}
                   alt={hh.owner || 'Avatar'}
-                  className="h-10 w-10 shrink-0 rounded-xl border border-[#2E2396] object-cover shadow-xs sm:h-11 sm:w-11"
+                  className="h-10 w-10 shrink-0 rounded-xl border border-[#2E2396] object-cover shadow-xs sm:h-11 sm:w-11 dark:border-indigo-400"
                 />
               ) : (
                 <KeikiMark className="h-10 w-10 shrink-0 sm:h-11 sm:w-11" />
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <h1 className="font-heading truncate text-base font-extrabold tracking-tight text-[#2E2396] sm:text-xl">
+                  <h1 className="font-heading truncate text-base font-extrabold tracking-tight text-[#2E2396] sm:text-xl dark:text-indigo-300">
                     {vi.appName}
                   </h1>
-                  <Badge variant="secondary" className="max-w-[140px] truncate text-[#2E2396] sm:max-w-none">
+                  <Badge variant="secondary" className="max-w-[140px] truncate text-[#2E2396] sm:max-w-none dark:text-indigo-300">
                     {hh?.owner || 'Chủ hộ kinh doanh'}
                   </Badge>
                   {hh?.email && !mobilePreview && (
                     <Badge
                       variant="outline"
-                      className="hidden max-w-[180px] truncate text-[#1D4ED8] xl:inline-flex"
+                      className="hidden max-w-[180px] truncate text-[#1D4ED8] xl:inline-flex dark:text-sky-300"
                     >
                       G {hh.email}
                     </Badge>
                   )}
                 </div>
-                <p className="flex flex-wrap items-center gap-x-1.5 text-xs font-medium text-[#475569]">
+                <p className="flex flex-wrap items-center gap-x-1.5 text-xs font-medium text-muted-foreground">
                   <span className="truncate">{hh?.name || 'Hộ kinh doanh cá thể'}</span>
                   {hh?.tax_code && (
                     <>
                       <span aria-hidden="true">•</span>
                       <span className="whitespace-nowrap">
                         MST:{' '}
-                        <strong className="font-mono text-[#111625]">{hh.tax_code}</strong>
+                        <strong className="font-mono text-foreground">{hh.tax_code}</strong>
                       </span>
                     </>
                   )}
@@ -224,7 +221,7 @@ export function App() {
                 variant="secondary"
                 onClick={() => setShowAgentModal(true)}
                 title="Hỏi Keiki AI Agent (Function Calling)"
-                className="h-9 px-2.5 text-xs font-bold text-[#2E2396]"
+                className="h-9 px-2.5 text-xs font-bold text-[#2E2396] dark:text-indigo-300"
               >
                 <AppIcon name="psychology" className="text-base" />
                 <span className={mobilePreview ? 'hidden' : 'hidden sm:inline'}>Hỏi AI</span>
@@ -236,7 +233,7 @@ export function App() {
                 variant="outline"
                 onClick={() => setShowProfileModal(true)}
                 title="Hồ sơ Hộ kinh doanh & Sao lưu"
-                className="h-9 px-2.5 text-xs font-bold text-[#111625]"
+                className="h-9 px-2.5 text-xs font-bold text-foreground"
               >
                 <AppIcon name="tune" className="text-base" />
                 <span className={mobilePreview ? 'hidden' : 'hidden md:inline'}>Hồ sơ HKD</span>
@@ -271,8 +268,8 @@ export function App() {
                       onClick={() => setShowApiModal(true)}
                       className={`h-9 px-2.5 text-xs font-bold ${
                         settingsStatus?.gemini_configured
-                          ? 'border-[#0B6E54]/35 bg-emerald-50 text-[#0B6E54]'
-                          : 'text-[#2E2396]'
+                          ? 'border-[#0B6E54]/35 bg-emerald-50 text-[#0B6E54] dark:border-emerald-500/35 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : 'text-[#2E2396] dark:text-indigo-300'
                       }`}
                     />
                   }
@@ -290,8 +287,23 @@ export function App() {
               <Button
                 type="button"
                 size="sm"
+                variant={isDark ? 'default' : 'outline'}
+                onClick={toggleTheme}
+                aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+                title={isDark ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối'}
+                className="h-9 px-2.5 text-xs font-bold"
+              >
+                <AppIcon name={isDark ? 'sun' : 'moon'} className="text-base" />
+                <span className={mobilePreview ? 'hidden' : 'hidden sm:inline'}>
+                  {isDark ? 'Sáng' : 'Tối'}
+                </span>
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
                 variant={largeText ? 'default' : 'outline'}
-                onClick={() => setLargeText((v) => !v)}
+                onClick={toggleLargeText}
                 title={vi.actions.largeText}
                 className="h-9 px-2.5 text-xs font-bold"
               >
@@ -334,14 +346,14 @@ export function App() {
                     className={`relative inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl px-4 text-sm font-bold transition-colors ${
                       isActive
                         ? 'text-white'
-                        : 'text-[#475569] hover:bg-slate-100 hover:text-[#111625]'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                     }`}
                   >
                     {isActive && (
                       <motion.span
                         layoutId="desktop-nav-active"
                         transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="absolute inset-0 rounded-xl bg-[#2E2396] shadow-sm shadow-[#2E2396]/25"
+                        className="absolute inset-0 rounded-xl bg-[#2E2396] shadow-sm shadow-[#2E2396]/25 dark:bg-indigo-600"
                       />
                     )}
                     <span className="relative z-10 inline-flex items-center gap-2">
@@ -369,7 +381,7 @@ export function App() {
               transition={{ type: 'spring', stiffness: 400, damping: 30 }}
               className="mx-auto mt-3 w-full max-w-7xl px-3 sm:px-4"
             >
-              <div className="flex items-center gap-2 rounded-xl border border-[#0B6E54]/30 bg-emerald-50/95 px-3.5 py-2.5 text-xs font-bold text-[#0B6E54] shadow-xs backdrop-blur">
+              <div className="flex items-center gap-2 rounded-xl border border-[#0B6E54]/30 bg-emerald-50/95 px-3.5 py-2.5 text-xs font-bold text-[#0B6E54] shadow-xs backdrop-blur dark:border-emerald-500/35 dark:bg-emerald-950/75 dark:text-emerald-300">
                 <AppIcon name="check_circle" className="text-base" />
                 <span>{statusBanner}</span>
               </div>
@@ -459,7 +471,7 @@ export function App() {
         </main>
 
         {/* Legal Footer */}
-        <footer className="mx-auto max-w-7xl px-4 py-4 text-center text-xs text-[#475569]">
+        <footer className="mx-auto max-w-7xl px-4 py-4 text-center text-xs text-muted-foreground">
           {vi.legalFooter}
         </footer>
 
@@ -467,8 +479,8 @@ export function App() {
         <nav
           className={`${
             mobilePreview
-              ? 'sticky right-0 bottom-0 left-0 z-40 grid w-full grid-cols-4 border-t border-border bg-white pb-safe'
-              : 'fixed right-0 bottom-0 left-0 z-40 grid w-full grid-cols-4 border-t border-border bg-white pb-safe lg:hidden'
+              ? 'sticky right-0 bottom-0 left-0 z-40 grid w-full grid-cols-4 border-t border-border bg-card pb-safe'
+              : 'fixed right-0 bottom-0 left-0 z-40 grid w-full grid-cols-4 border-t border-border bg-card pb-safe lg:hidden'
           }`}
         >
           {(
@@ -485,8 +497,8 @@ export function App() {
               onClick={() => setActiveTab(key as ActiveTab)}
               className={`relative flex min-w-0 cursor-pointer flex-col items-center justify-center overflow-hidden px-1 py-2.5 text-xs font-bold transition ${
                 activeTab === key
-                  ? 'bg-[#E8ECF6]/60 text-[#2E2396]'
-                  : 'text-[#475569] hover:text-[#111625]'
+                  ? 'bg-[#E8ECF6]/60 text-[#2E2396] dark:bg-indigo-950/60 dark:text-indigo-300'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               <AppIcon name={icon} className="text-xl" />
@@ -495,7 +507,7 @@ export function App() {
                 <motion.span
                   layoutId="mobile-nav-indicator"
                   transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                  className="absolute top-0 right-3 left-3 h-[3px] rounded-b-full bg-[#2E2396]"
+                  className="absolute top-0 right-3 left-3 h-[3px] rounded-b-full bg-[#2E2396] dark:bg-indigo-400"
                 />
               )}
               {badge > 0 && (
@@ -540,7 +552,7 @@ export function App() {
             </div>
           </div>
 
-          <div className="mobile-preview-frame w-full max-w-[412px] overflow-hidden rounded-[38px] border-[8px] border-slate-800 bg-[#F6F8FB] shadow-2xl">
+          <div className="mobile-preview-frame w-full max-w-[412px] overflow-hidden rounded-[38px] border-[8px] border-slate-800 bg-background shadow-2xl">
             <div className="flex items-center justify-center bg-slate-800 py-1.5">
               <div className="h-1.5 w-16 rounded-full bg-slate-600" />
             </div>
@@ -585,14 +597,14 @@ export function App() {
       {/* Google Gemini API Key Configuration Modal */}
       <Dialog open={showApiModal} onOpenChange={setShowApiModal}>
         <DialogContent className="p-0 sm:max-w-md">
-          <DialogHeader className="border-b border-border bg-[#F6F8FB] px-5 py-4">
+          <DialogHeader className="border-b border-border bg-muted/60 px-5 py-4">
             <div className="flex items-center gap-2 pr-6">
-              <AppIcon name="auto_awesome" className="text-[#2E2396]" />
+              <AppIcon name="auto_awesome" className="text-[#2E2396] dark:text-indigo-400" />
               <div>
-                <DialogTitle className="font-bold text-[#111625]">
+                <DialogTitle className="font-bold text-foreground">
                   Kết nối Google Gemini API
                 </DialogTitle>
-                <DialogDescription className="mt-0.5 text-xs text-[#475569]">
+                <DialogDescription className="mt-0.5 text-xs text-muted-foreground">
                   Chạy mô hình đa phương thức <code>google-genai</code>.
                 </DialogDescription>
               </div>
@@ -605,7 +617,7 @@ export function App() {
           window.location.hostname !== 'localhost' &&
           window.location.hostname !== '127.0.0.1' ? (
             <div className="space-y-4 p-5">
-              <div className="rounded-xl border border-[#0B6E54]/30 bg-emerald-50/80 p-3.5 text-xs leading-relaxed text-[#0B6E54]">
+              <div className="rounded-xl border border-[#0B6E54]/30 bg-emerald-50/80 p-3.5 text-xs leading-relaxed text-[#0B6E54] dark:border-emerald-500/35 dark:bg-emerald-950/50 dark:text-emerald-300">
                 <strong>Đã kết nối bảo mật:</strong> Hệ thống đang sử dụng mô hình{' '}
                 <code>{settingsStatus.gemini_model}</code> được cấu hình an toàn từ máy chủ
                 (Google Cloud Secret Manager / biến môi trường).
@@ -624,14 +636,14 @@ export function App() {
           ) : (
             <form onSubmit={handleSaveApiKey} className="space-y-4 p-5">
               {settingsStatus?.gemini_configured && (
-                <div className="rounded-xl border border-[#0B6E54]/30 bg-emerald-50/80 p-3 text-xs leading-relaxed text-[#0B6E54]">
+                <div className="rounded-xl border border-[#0B6E54]/30 bg-emerald-50/80 p-3 text-xs leading-relaxed text-[#0B6E54] dark:border-emerald-500/35 dark:bg-emerald-950/50 dark:text-emerald-300">
                   <strong>Đang hoạt động:</strong> Đã cấu hình khóa Google Gemini API với mô hình{' '}
                   <code>{settingsStatus.gemini_model}</code>.
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-bold text-[#111625]">
+                <label className="block text-xs font-bold text-foreground">
                   Khóa GEMINI_API_KEY (từ Google AI Studio / Google Cloud)
                 </label>
                 <Input
@@ -645,13 +657,13 @@ export function App() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#111625]">
+                <label className="block text-xs font-bold text-foreground">
                   Mô hình Gemini sử dụng
                 </label>
                 <select
                   value={apiModelInput}
                   onChange={(e) => setApiModelInput(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-[#F6F8FB] px-3 font-mono text-xs font-semibold text-[#111625]"
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 font-mono text-xs font-semibold text-foreground"
                 >
                   <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Nhanh &amp; Tối ưu)</option>
                   <option value="gemini-2.5-flash">gemini-2.5-flash</option>
@@ -660,7 +672,7 @@ export function App() {
               </div>
 
               {apiError && (
-                <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]">
+                <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C] dark:bg-red-950/50 dark:text-red-300">
                   {apiError}
                 </div>
               )}
@@ -673,7 +685,7 @@ export function App() {
                     size="sm"
                     disabled={apiBusy}
                     onClick={handleClearApiKey}
-                    className="border-red-200 text-xs font-bold text-[#B91C1C] hover:bg-red-50"
+                    className="border-red-200 text-xs font-bold text-[#B91C1C] hover:bg-red-50 dark:border-red-500/35 dark:text-red-300 dark:hover:bg-red-950/60"
                   >
                     Xóa khóa khỏi phiên
                   </Button>

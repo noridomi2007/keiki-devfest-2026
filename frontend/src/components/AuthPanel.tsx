@@ -274,10 +274,10 @@ export function AuthPanel({
     >
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="font-heading text-xl font-bold tracking-tight text-[#111625]">
+          <h2 className="font-heading text-xl font-bold tracking-tight text-foreground">
             {authMode === 'register' ? 'Mở sổ Hộ kinh doanh mới' : 'Đăng nhập vào sổ Keiki'}
           </h2>
-          <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             Sử dụng tài khoản Google xác minh hoặc Số điện thoại đã đăng ký.
           </p>
         </div>
@@ -290,7 +290,7 @@ export function AuthPanel({
           variant="outline"
           disabled={loading}
           onClick={handleGoogleButtonClick}
-          className="h-11 w-full justify-center gap-3 rounded-xl text-sm font-bold text-[#111625] hover:border-[#4285F4]"
+          className="h-11 w-full justify-center gap-3 rounded-xl text-sm font-bold text-foreground hover:border-[#4285F4]"
         >
           <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -315,7 +315,7 @@ export function AuthPanel({
       </div>
 
       {errorMsg && (
-        <div className="mt-3.5 flex items-start gap-2 rounded-xl border border-[#B91C1C]/35 bg-red-50 p-3 text-xs font-medium text-[#B91C1C]">
+        <div className="mt-3.5 flex items-start gap-2 rounded-xl border border-[#B91C1C]/35 bg-red-50 p-3 text-xs font-medium text-[#B91C1C] dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300">
           <AppIcon name="warning" className="shrink-0 text-base" />
           <span>{errorMsg}</span>
         </div>
@@ -323,7 +323,7 @@ export function AuthPanel({
 
       <div className="my-5 flex items-center gap-3">
         <Separator className="flex-1" />
-        <span className="text-xs font-bold tracking-wider text-[#475569] uppercase">
+        <span className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
           Hoặc dùng Số điện thoại
         </span>
         <Separator className="flex-1" />
@@ -337,16 +337,16 @@ export function AuthPanel({
         }}
         className="mb-4"
       >
-        <TabsList className="grid h-10 w-full grid-cols-2 rounded-xl bg-[#F6F8FB] p-1">
+        <TabsList className="grid h-10 w-full grid-cols-2 rounded-xl bg-muted p-1">
           <TabsTrigger
             value="login"
-            className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-white data-active:text-[#2E2396]"
+            className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-card data-active:text-[#2E2396] dark:data-active:text-indigo-300"
           >
             Đăng nhập
           </TabsTrigger>
           <TabsTrigger
             value="register"
-            className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-white data-active:text-[#2E2396]"
+            className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-card data-active:text-[#2E2396] dark:data-active:text-indigo-300"
           >
             Đăng ký HKD mới
           </TabsTrigger>
@@ -356,7 +356,7 @@ export function AuthPanel({
       <form onSubmit={handleFormSubmit} className="space-y-3.5">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-bold text-[#111625]">Số điện thoại</label>
+            <label className="block text-xs font-bold text-foreground">Số điện thoại</label>
             <Input
               type="tel"
               required
@@ -367,7 +367,7 @@ export function AuthPanel({
             />
           </div>
           <div>
-            <label className="block text-xs font-bold text-[#111625]">
+            <label className="block text-xs font-bold text-foreground">
               {authMode === 'register' ? 'Mật khẩu mới (tối thiểu 8 ký tự)' : 'Mật khẩu'}
             </label>
             <Input
@@ -386,7 +386,7 @@ export function AuthPanel({
           <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-bold text-[#111625]">
+                <label className="block text-xs font-bold text-foreground">
                   Người đại diện / Chủ hộ
                 </label>
                 <Input
@@ -399,7 +399,7 @@ export function AuthPanel({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#111625]">
+                <label className="block text-xs font-bold text-foreground">
                   Tên Doanh nghiệp / Hộ KD
                 </label>
                 <Input
@@ -415,7 +415,7 @@ export function AuthPanel({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-bold text-[#111625]">
+                <label className="block text-xs font-bold text-foreground">
                   Mã số thuế DN / HKD
                 </label>
                 <Input
@@ -427,7 +427,7 @@ export function AuthPanel({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#111625]">
+                <label className="block text-xs font-bold text-foreground">
                   Địa chỉ trụ sở / cửa hàng
                 </label>
                 <Input
@@ -462,39 +462,39 @@ export function AuthPanel({
         <Card className="mx-auto my-6 grid w-full max-w-5xl grid-cols-1 gap-0 py-0 shadow-sm lg:grid-cols-12">
           <div className="notebook-ledger flex flex-col justify-between border-b border-border p-5 pl-6 sm:p-8 lg:col-span-6 lg:border-r lg:border-b-0">
             <div className="sm:pl-10">
-              <h1 className="font-heading text-2xl font-extrabold leading-tight tracking-tight text-[#111625] sm:text-3xl">
+              <h1 className="font-heading text-2xl font-extrabold leading-tight tracking-tight text-foreground sm:text-3xl">
                 Sổ kế toán tự nhiên dành cho Hộ kinh doanh và SME Việt Nam
               </h1>
-              <p className="mt-3 text-sm leading-relaxed text-[#475569]">
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                 Chụp hóa đơn giấy, dán biên lai VietQR hoặc đọc giao dịch bằng giọng nói. Keiki
                 bóc tách chi tiết, đối chiếu chéo chống trùng lặp và tự động lên sổ thu chi – tồn kho rõ ràng.
               </p>
 
-              <div className="mt-6 space-y-2.5 rounded-xl bg-white/95 p-4">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#2E2396]">
+              <div className="mt-6 space-y-2.5 rounded-xl border border-border/60 bg-card/95 p-4">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#2E2396] dark:text-indigo-300">
                   <AppIcon name="lock" className="text-base" />
                   Chuẩn bảo mật sổ sách hộ kinh doanh
                 </div>
-                <ul className="space-y-2 text-xs leading-relaxed text-[#475569]">
+                <ul className="space-y-2 text-xs leading-relaxed text-muted-foreground">
                   <li className="flex items-start gap-2">
-                    <AppIcon name="check" className="mt-0.5 text-sm text-[#0B6E54]" />
+                    <AppIcon name="check" className="mt-0.5 text-sm text-[#0B6E54] dark:text-emerald-400" />
                     <span>
-                      <strong className="text-[#111625]">Cô lập dữ liệu từng hộ:</strong> Chứng từ
+                      <strong className="text-foreground">Cô lập dữ liệu từng hộ:</strong> Chứng từ
                       và sổ sách tách biệt hoàn toàn theo mã hộ / tài khoản đăng nhập.
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <AppIcon name="check" className="mt-0.5 text-sm text-[#0B6E54]" />
+                    <AppIcon name="check" className="mt-0.5 text-sm text-[#0B6E54] dark:text-emerald-400" />
                     <span>
-                      <strong className="text-[#111625]">Xác thực chặt chẽ:</strong> Google OAuth
+                      <strong className="text-foreground">Xác thực chặt chẽ:</strong> Google OAuth
                       2.0 đã xác minh email hoặc SĐT + mật khẩu băm <code>scrypt</code> + Cookie{' '}
                       <code>HttpOnly</code>.
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <AppIcon name="check" className="mt-0.5 text-sm text-[#0B6E54]" />
+                    <AppIcon name="check" className="mt-0.5 text-sm text-[#0B6E54] dark:text-emerald-400" />
                     <span>
-                      <strong className="text-[#111625]">Xuất Excel sạch công thức:</strong> Đầy
+                      <strong className="text-foreground">Xuất Excel sạch công thức:</strong> Đầy
                       đủ trọn bộ sổ thu chi, hàng hóa, dòng tiền và gói ZIP chứng từ phục vụ vay vốn ngân hàng.
                     </span>
                   </li>
@@ -502,11 +502,11 @@ export function AuthPanel({
               </div>
             </div>
 
-            <div className="mt-6 flex items-center gap-2 border-t border-border pt-4 text-xs text-[#475569] sm:ml-10">
-              <AppIcon name="verified_user" className="text-lg text-[#0B6E54]" />
+            <div className="mt-6 flex items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground sm:ml-10">
+              <AppIcon name="verified_user" className="text-lg text-[#0B6E54] dark:text-emerald-400" />
               <span>
-                Vận hành trên hạ tầng <strong className="text-[#111625]">Google Cloud</strong> &amp;{' '}
-                <strong className="text-[#111625]">Gemini API</strong>.
+                Vận hành trên hạ tầng <strong className="text-foreground">Google Cloud</strong> &amp;{' '}
+                <strong className="text-foreground">Gemini API</strong>.
               </span>
             </div>
           </div>
@@ -518,7 +518,7 @@ export function AuthPanel({
       {/* Google OAuth 2.0 Client ID Modal */}
       <Dialog open={showGoogleModal} onOpenChange={setShowGoogleModal}>
         <DialogContent className="max-h-[90vh] overflow-y-auto p-0 sm:max-w-lg">
-          <DialogHeader className="border-b border-border bg-[#F6F8FB] px-6 py-4">
+          <DialogHeader className="border-b border-border bg-muted/60 px-6 py-4">
             <div className="flex items-center gap-2.5 pr-6">
               <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -539,10 +539,10 @@ export function AuthPanel({
                 />
               </svg>
               <div>
-                <DialogTitle className="font-bold text-[#111625]">
+                <DialogTitle className="font-bold text-foreground">
                   Đăng nhập bằng Google vào Keiki
                 </DialogTitle>
-                <DialogDescription className="mt-0.5 text-xs text-[#475569]">
+                <DialogDescription className="mt-0.5 text-xs text-muted-foreground">
                   Kết nối tài khoản Google Workspace / Gmail hộ kinh doanh.
                 </DialogDescription>
               </div>
@@ -551,10 +551,10 @@ export function AuthPanel({
 
           <div className="space-y-5 p-6">
             <form onSubmit={handleSaveClientIdAndPopup} className="space-y-2">
-              <p className="text-xs font-bold text-[#2E2396]">
+              <p className="text-xs font-bold text-[#2E2396] dark:text-indigo-300">
                 Đăng nhập với Google OAuth 2.0 Client ID
               </p>
-              <p className="text-xs leading-relaxed text-[#475569]">
+              <p className="text-xs leading-relaxed text-muted-foreground">
                 Nhập Client ID dạng <code>*.apps.googleusercontent.com</code> để mở cửa sổ đăng nhập
                 chính thức của Google.
               </p>
@@ -564,7 +564,7 @@ export function AuthPanel({
                   value={clientIdInput}
                   onChange={(e) => setClientIdInput(e.target.value)}
                   placeholder="1234567890-abcdefg.apps.googleusercontent.com"
-                  className="h-9 flex-1 bg-white font-mono text-xs"
+                  className="h-9 flex-1 bg-card font-mono text-xs"
                 />
                 <Button type="submit" size="sm" className="h-9 shrink-0 px-4 text-xs">
                   Mở Popup Google

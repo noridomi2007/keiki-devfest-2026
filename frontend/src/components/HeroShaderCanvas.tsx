@@ -17,6 +17,7 @@ varying vec2 v_uv;
 uniform float u_time;
 uniform vec2 u_resolution;
 uniform vec2 u_mouse;
+uniform float u_dark;
 
 void main() {
   vec2 st = v_uv;
@@ -39,10 +40,13 @@ void main() {
   float contourFine = smoothstep(0.045, 0.0, abs(fract(field * 6.0) - 0.5));
   float softGlow = clamp((field + 1.0) * 0.5, 0.0, 1.0);
 
-  vec3 paper = vec3(0.9647, 0.9725, 0.9843);
-  vec3 indigo = vec3(0.1804, 0.1373, 0.5882);
-  vec3 violet = vec3(0.3098, 0.2745, 0.8980);
-  vec3 emerald = vec3(0.0431, 0.4314, 0.3294);
+  vec3 lightPaper = vec3(0.9647, 0.9725, 0.9843);
+  vec3 darkPaper = vec3(0.0431, 0.0627, 0.1176);
+  vec3 paper = mix(lightPaper, darkPaper, u_dark);
+
+  vec3 indigo = mix(vec3(0.1804, 0.1373, 0.5882), vec3(0.388, 0.400, 0.945), u_dark);
+  vec3 violet = mix(vec3(0.3098, 0.2745, 0.8980), vec3(0.506, 0.549, 0.973), u_dark);
+  vec3 emerald = mix(vec3(0.0431, 0.4314, 0.3294), vec3(0.204, 0.827, 0.600), u_dark);
 
   float edgeFade = smoothstep(0.0, 0.08, st.x) * smoothstep(1.0, 0.92, st.x)
                  * smoothstep(0.0, 0.1, st.y) * smoothstep(1.0, 0.92, st.y);
@@ -52,7 +56,7 @@ void main() {
   float leftSafety = mix(0.62, 1.0, smoothstep(0.05, 0.55, st.x));
   float alpha = (contour * 0.13 + contourFine * 0.045 + softGlow * 0.075 + abs(pointerRipple) * 0.14) * edgeFade * leftSafety;
 
-  vec3 col = mix(paper, ink, clamp(alpha, 0.0, 0.26));
+  vec3 col = mix(paper, ink, clamp(alpha, 0.0, mix(0.26, 0.34, u_dark)));
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -73,13 +77,20 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
  * Featherweight WebGL contour shader background for the Hero band.
  * Automatically pauses when offscreen or under prefers-reduced-motion, and falls back to archival paper silently.
  */
-export function HeroShaderCanvas() {
+export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [paused, setPaused] = useState<boolean>(false);
   const [supported, setSupported] = useState<boolean>(true);
   const pausedRef = useRef<boolean>(false);
+  const isDarkRef = useRef<number>(isDark ? 1 : 0);
   const resumeLoopRef = useRef<(() => void) | null>(null);
+  const drawOnceRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    isDarkRef.current = isDark ? 1 : 0;
+    drawOnceRef.current?.();
+  }, [isDark]);
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -151,6 +162,7 @@ export function HeroShaderCanvas() {
     const uTime = gl.getUniformLocation(program, 'u_time');
     const uRes = gl.getUniformLocation(program, 'u_resolution');
     const uMouse = gl.getUniformLocation(program, 'u_mouse');
+    const uDark = gl.getUniformLocation(program, 'u_dark');
 
     let targetMouseX = 0.65;
     let targetMouseY = 0.42;
@@ -186,6 +198,7 @@ export function HeroShaderCanvas() {
       gl.uniform1f(uTime, elapsed);
       gl.uniform2f(uRes, canvas.width, canvas.height);
       gl.uniform2f(uMouse, smoothMouseX, smoothMouseY);
+      gl.uniform1f(uDark, isDarkRef.current);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
       if (!pausedRef.current && inViewport) {
@@ -218,6 +231,12 @@ export function HeroShaderCanvas() {
     resize();
     drawFrame(performance.now());
 
+    drawOnceRef.current = () => {
+      if (pausedRef.current || !inViewport) {
+        drawFrame(performance.now());
+      }
+    };
+
     resumeLoopRef.current = () => {
       if (!pausedRef.current && inViewport) {
         window.cancelAnimationFrame(rafId);
@@ -241,6 +260,7 @@ export function HeroShaderCanvas() {
 
     return () => {
       resumeLoopRef.current = null;
+      drawOnceRef.current = null;
       window.cancelAnimationFrame(rafId);
       observer.disconnect();
       window.removeEventListener('resize', resize);
@@ -265,7 +285,7 @@ export function HeroShaderCanvas() {
     >
       <canvas ref={canvasRef} aria-hidden="true" className="block h-full w-full" />
       {/* Bottom feather fade seamlessly into #F6F8FB canvas */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent to-[#F6F8FB]" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent to-background" />
 
       {/* Explicit pause control required for motion accessibility — pinned top-right clear of bottom registration bar */}
       <button
@@ -273,9 +293,9 @@ export function HeroShaderCanvas() {
         onClick={() => setPaused((p) => !p)}
         aria-label={paused ? 'Chạy chuyển động nền Hero' : 'Tạm dừng chuyển động nền Hero'}
         title={paused ? 'Chạy chuyển động nền' : 'Tạm dừng chuyển động nền'}
-        className="pointer-events-auto absolute top-3 right-4 z-20 hidden items-center gap-1.5 rounded-full border border-border bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#475569] shadow-xs transition hover:border-[#2E2396]/40 hover:text-[#111625] sm:inline-flex"
+        className="pointer-events-auto absolute top-3 right-4 z-20 hidden items-center gap-1.5 rounded-full border border-border bg-card/90 px-3 py-1.5 text-xs font-semibold text-muted-foreground shadow-xs transition hover:border-[#2E2396]/40 hover:text-foreground sm:inline-flex"
       >
-        <AppIcon name={paused ? 'play_arrow' : 'pause'} className="text-xs text-[#2E2396]" />
+        <AppIcon name={paused ? 'play_arrow' : 'pause'} className="text-xs text-[#2E2396] dark:text-indigo-400" />
         <span>{paused ? 'Chạy nền' : 'Dừng nền'}</span>
       </button>
     </div>

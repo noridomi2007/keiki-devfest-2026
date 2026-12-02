@@ -93,6 +93,39 @@
   --sidebar-ring: #2E2396;
 }
 
+.dark {
+  --background: #0B101E;
+  --foreground: #F1F5F9;
+  --card: #12192B;
+  --card-foreground: #F1F5F9;
+  --popover: #161E33;
+  --popover-foreground: #F1F5F9;
+  --primary: #4F46E5;
+  --primary-foreground: #FFFFFF;
+  --secondary: #1B243B;
+  --secondary-foreground: #E2E8F0;
+  --muted: #192238;
+  --muted-foreground: #94A3B8;
+  --accent: #1E2845;
+  --accent-foreground: #C7D2FE;
+  --destructive: #EF4444;
+  --destructive-foreground: #FFFFFF;
+  --emerald-ink: #34D399;
+  --amber-ink: #FBBF24;
+  --border: #25304B;
+  --input: #2A3654;
+  --ring: #818CF8;
+
+  --sidebar: #12192B;
+  --sidebar-foreground: #F1F5F9;
+  --sidebar-primary: #4F46E5;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #1E2845;
+  --sidebar-accent-foreground: #C7D2FE;
+  --sidebar-border: #25304B;
+  --sidebar-ring: #818CF8;
+}
+
 html.large-text-mode {
   font-size: 18.5px;
 }
@@ -105,6 +138,11 @@ html.large-text-mode {
   background-color: #FFFDF9;
   background-image: linear-gradient(to bottom, transparent 96%, #E2E8F0 100%);
   background-size: 100% 56px;
+}
+
+.dark .notebook-paper {
+  background-color: #101728;
+  background-image: linear-gradient(to bottom, transparent 96%, rgba(148, 163, 184, 0.14) 100%);
 }
 
 .red-wavy-underline {
@@ -152,9 +190,21 @@ button, a, input, select, textarea {
   color: #111625;
 }
 
+.dark ::selection {
+  background-color: rgba(129, 140, 248, 0.28);
+  color: #F8FAFC;
+}
+
 input,
-textarea {
+textarea,
+select {
   caret-color: #2E2396;
+}
+
+.dark input,
+.dark textarea,
+.dark select {
+  caret-color: #818CF8;
 }
 
 a {
@@ -168,12 +218,16 @@ a {
 }
 
 ::-webkit-scrollbar-track {
-  background: #F6F8FB;
+  background: var(--background);
 }
 
 ::-webkit-scrollbar-thumb {
   background: #CBD5E1;
   border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -230,7 +284,7 @@ a {
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground transition-colors duration-200;
     font-feature-settings: "kern" 1, "liga" 1;
     overflow-x: clip;
   }

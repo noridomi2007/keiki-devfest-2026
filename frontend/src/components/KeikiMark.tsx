@@ -60,8 +60,8 @@ export function KeikiLogo({
   showBadge = false,
 }: KeikiLogoProps) {
   const markVariant = variant === 'mono' ? 'mono' : 'default';
-  const wordmarkColor = variant === 'dark' ? 'text-white' : 'text-[#111625]';
-  const badgeColor = variant === 'dark' ? 'text-indigo-200' : 'text-[#2E2396]';
+  const wordmarkColor = variant === 'dark' ? 'text-white' : 'text-foreground';
+  const badgeColor = variant === 'dark' ? 'text-indigo-200' : 'text-[#2E2396] dark:text-indigo-300';
 
   return (
     <div className={`inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap ${className}`}>

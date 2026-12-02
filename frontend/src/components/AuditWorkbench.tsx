@@ -353,13 +353,13 @@ export function AuditWorkbench() {
     <TooltipProvider>
       <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-xs">
         {/* Top Bar: Scenario Tabs with Shared Motion Pill & Replay */}
-        <div className="flex flex-col items-stretch gap-2.5 border-b border-border bg-[#F6F8FB] px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-6">
+        <div className="flex flex-col items-stretch gap-2.5 border-b border-border bg-muted/60 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-6">
           <Tabs
             value={selectedId}
             onValueChange={(val) => setSelectedId(val as WorkbenchScenarioId)}
             className="w-full sm:w-auto"
           >
-            <TabsList className="grid h-auto w-full grid-cols-2 gap-1 bg-slate-200/75 p-1 sm:inline-flex sm:w-auto sm:flex-wrap sm:justify-start">
+            <TabsList className="grid h-auto w-full grid-cols-2 gap-1 bg-secondary p-1 sm:inline-flex sm:w-auto sm:flex-wrap sm:justify-start">
               {TAB_ITEMS.map((item) => {
                 const isActive = selectedId === item.id;
                 return (
@@ -367,22 +367,24 @@ export function AuditWorkbench() {
                     key={item.id}
                     value={item.id}
                     className={`relative h-8 w-full cursor-pointer justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors data-active:bg-transparent data-active:shadow-none sm:w-auto sm:px-3 ${
-                      isActive ? 'text-[#2E2396]' : 'text-[#334155] hover:text-[#111625]'
+                      isActive
+                        ? 'text-[#2E2396] dark:text-indigo-200'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     {isActive && (
                       <motion.span
                         layoutId="workbench-tab-pill"
                         transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                        className="absolute inset-0 rounded-md bg-white shadow-xs"
+                        className="absolute inset-0 rounded-md bg-card shadow-xs"
                       />
                     )}
                     <span className="relative z-10 inline-flex items-center gap-1.5">
                       {item.id === 'live_sandbox' && (
-                        <AppIcon name="tune" className="text-sm text-[#2E2396]" />
+                        <AppIcon name="tune" className="text-sm text-[#2E2396] dark:text-indigo-400" />
                       )}
                       <span>{item.label}</span>
-                      <span className="hidden font-mono text-xs text-[#475569] xl:inline">
+                      <span className="hidden font-mono text-xs text-muted-foreground xl:inline">
                         ({item.tag})
                       </span>
                     </span>
@@ -401,7 +403,7 @@ export function AuditWorkbench() {
                     variant="outline"
                     size="sm"
                     onClick={() => setReplayNonce((n) => n + 1)}
-                    className="h-8 self-start text-xs font-semibold text-[#2E2396] sm:self-center"
+                    className="h-8 self-start text-xs font-semibold text-[#2E2396] sm:self-center dark:text-indigo-300"
                   />
                 }
               >
@@ -415,7 +417,7 @@ export function AuditWorkbench() {
           ) : (
             <Badge
               variant="outline"
-              className="self-start border-[#2E2396]/30 bg-white font-mono text-[#2E2396] sm:self-center"
+              className="self-start border-[#2E2396]/30 font-mono text-[#2E2396] sm:self-center dark:border-indigo-400/35 dark:text-indigo-300"
             >
               Thử chỉnh số xem kiểm tra trực tiếp
             </Badge>
@@ -428,13 +430,13 @@ export function AuditWorkbench() {
           <div className="min-w-0 border-b border-border p-5 sm:p-6 lg:col-span-6 lg:border-r lg:border-b-0">
             {isSandbox ? (
               <div className="space-y-5">
-                <div className="bg-[#F6F8FB] p-4">
+                <div className="rounded-xl border border-border bg-muted/45 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2E2396]">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2E2396] dark:text-indigo-300">
                       <AppIcon name="edit_note" className="text-base" />
                       Thử nhập như đang đứng ở quầy
                     </span>
-                    <span className="font-mono text-xs text-[#475569]">
+                    <span className="font-mono text-xs text-muted-foreground">
                       Giá tháng trước: 180.000 đ/kg
                     </span>
                   </div>
@@ -443,7 +445,7 @@ export function AuditWorkbench() {
                     <div>
                       <label
                         htmlFor="sandbox-partner"
-                        className="block text-xs font-semibold text-[#111625]"
+                        className="block text-xs font-semibold text-foreground"
                       >
                         Tên nhà cung cấp / Diễn giải
                       </label>
@@ -452,7 +454,7 @@ export function AuditWorkbench() {
                         type="text"
                         value={sandboxPartner}
                         onChange={(e) => setSandboxPartner(e.target.value)}
-                        className="mt-1.5 bg-white text-sm font-medium"
+                        className="mt-1.5 bg-card text-sm font-medium"
                       />
                     </div>
 
@@ -460,10 +462,10 @@ export function AuditWorkbench() {
                       <div>
                         <label
                           htmlFor="sandbox-qty"
-                          className="flex items-center justify-between text-xs font-semibold text-[#111625]"
+                          className="flex items-center justify-between text-xs font-semibold text-foreground"
                         >
                           <span>Số lượng nhập</span>
-                          <span className="font-mono font-bold text-[#2E2396] tabular-nums">
+                          <span className="font-mono font-bold text-[#2E2396] tabular-nums dark:text-indigo-300">
                             {sandboxQty} kg
                           </span>
                         </label>
@@ -474,19 +476,21 @@ export function AuditWorkbench() {
                           max={20}
                           value={sandboxQty}
                           onChange={(e) => setSandboxQty(Number(e.target.value))}
-                          className="mt-2.5 h-2 w-full cursor-pointer accent-[#2E2396]"
+                          className="mt-2.5 h-2 w-full cursor-pointer accent-[#2E2396] dark:accent-indigo-400"
                         />
                       </div>
 
                       <div>
                         <label
                           htmlFor="sandbox-price"
-                          className="flex items-center justify-between text-xs font-semibold text-[#111625]"
+                          className="flex items-center justify-between text-xs font-semibold text-foreground"
                         >
                           <span>Đơn giá / kg</span>
                           <span
                             className={`font-mono font-bold tabular-nums ${
-                              hasPriceShock ? 'text-[#92400E]' : 'text-[#0B6E54]'
+                              hasPriceShock
+                                ? 'text-[#92400E] dark:text-amber-300'
+                                : 'text-[#0B6E54] dark:text-emerald-400'
                             }`}
                           >
                             {formatCurrencyVi(sandboxUnitPrice)}
@@ -500,14 +504,14 @@ export function AuditWorkbench() {
                           step={10000}
                           value={sandboxUnitPrice}
                           onChange={(e) => setSandboxUnitPrice(Number(e.target.value))}
-                          className="mt-2.5 h-2 w-full cursor-pointer accent-[#2E2396]"
+                          className="mt-2.5 h-2 w-full cursor-pointer accent-[#2E2396] dark:accent-indigo-400"
                         />
                       </div>
                     </div>
 
                     {/* Shopify-Editions-inspired Quick /command Prompt Chips */}
                     <div className="space-y-2 pt-1">
-                      <div className="text-xs font-medium text-[#475569]">
+                      <div className="text-xs font-medium text-muted-foreground">
                         Bấm nhanh một tình huống thử:
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -530,7 +534,7 @@ export function AuditWorkbench() {
                           onClick={() => setSandboxUnitPrice(250000)}
                           className={`h-8 font-mono text-xs font-semibold ${
                             sandboxUnitPrice === 250000
-                              ? 'border-[#92400E]/45 bg-amber-50 text-[#92400E] hover:bg-amber-100'
+                              ? 'border-[#92400E]/45 bg-amber-50 text-[#92400E] hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/60 dark:text-amber-300'
                               : ''
                           }`}
                         >
@@ -553,11 +557,13 @@ export function AuditWorkbench() {
 
                 {/* Stripe-inspired 4-segment Audit Integrity Meter */}
                 <div className="border-t border-border pt-4">
-                  <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#111625]">
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold text-foreground">
                     <span>Kiểm tra an toàn trước khi lưu sổ</span>
                     <span
                       className={`font-mono ${
-                        sandboxPassed ? 'text-[#0B6E54]' : 'text-[#B91C1C]'
+                        sandboxPassed
+                          ? 'text-[#0B6E54] dark:text-emerald-400'
+                          : 'text-[#B91C1C] dark:text-red-400'
                       }`}
                     >
                       {sandboxPassed ? '4/4 mục an toàn' : `Dừng lại: có ${sandboxAlerts.length} cảnh báo`}
@@ -577,7 +583,7 @@ export function AuditWorkbench() {
                         }}
                         className="space-y-1.5"
                       >
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
                           <motion.div
                             initial={{ scaleX: 0 }}
                             whileInView={{ scaleX: 1 }}
@@ -589,16 +595,20 @@ export function AuditWorkbench() {
                             }}
                             style={{ originX: 0 }}
                             className={`h-full w-full rounded-full transition-colors duration-200 ${
-                              seg.active ? 'bg-[#0B6E54]' : 'bg-[#B91C1C]/80'
+                              seg.active
+                                ? 'bg-[#0B6E54] dark:bg-emerald-500'
+                                : 'bg-[#B91C1C]/80 dark:bg-red-500'
                             }`}
                           />
                         </div>
-                        <div className="flex items-center justify-between text-xs font-medium text-[#475569]">
+                        <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
                           <span className="truncate">{seg.label}</span>
                           <AppIcon
                             name={seg.active ? 'check_circle' : 'warning'}
                             className={`text-xs ${
-                              seg.active ? 'text-[#0B6E54]' : 'text-[#B91C1C]'
+                              seg.active
+                                ? 'text-[#0B6E54] dark:text-emerald-400'
+                                : 'text-[#B91C1C] dark:text-red-400'
                             }`}
                           />
                         </div>
@@ -609,16 +619,16 @@ export function AuditWorkbench() {
               </div>
             ) : (
               <>
-                <div className="bg-[#F6F8FB] p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#2E2396]">
+                <div className="rounded-xl border border-border bg-muted/45 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#2E2396] dark:text-indigo-300">
                     <span className="inline-flex items-center gap-1.5">
                       <AppIcon name={scenario.inputIcon} className="text-base" />
                       {scenario.inputTypeLabel}
                     </span>
-                    <span className="font-mono text-xs text-[#475569]">Đầu vào mẫu</span>
+                    <span className="font-mono text-xs text-muted-foreground">Đầu vào mẫu</span>
                   </div>
-                  <h3 className="mt-2.5 text-sm font-bold text-[#111625]">{scenario.inputHeader}</h3>
-                  <ul className="mt-2 space-y-1 text-xs text-[#475569]">
+                  <h3 className="mt-2.5 text-sm font-bold text-foreground">{scenario.inputHeader}</h3>
+                  <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
                     {scenario.inputLines.map((line, i) => (
                       <li key={i} className="font-mono text-xs leading-relaxed">
                         {line}
@@ -629,12 +639,12 @@ export function AuditWorkbench() {
 
                 <div className="mt-5">
                   <div className="mb-3 flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold tracking-wide text-[#475569] uppercase">
+                    <span className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
                       Nhật ký xử lý theo thời gian thực
                     </span>
-                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#2E2396] tabular-nums">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#2E2396] tabular-nums dark:text-indigo-300">
                       {!isComplete && (
-                        <span className="audit-live-dot inline-block h-2 w-2 rounded-full bg-[#2E2396]" />
+                        <span className="audit-live-dot inline-block h-2 w-2 rounded-full bg-[#2E2396] dark:bg-indigo-400" />
                       )}
                       Bước {Math.min(visibleSteps, scenario.steps.length)}/{scenario.steps.length}
                     </span>
@@ -645,12 +655,12 @@ export function AuditWorkbench() {
                       const isLatest = idx === visibleSteps - 1 && !isComplete;
                       const iconTone =
                         step.tone === 'crimson'
-                          ? 'bg-red-50 text-[#B91C1C]'
+                          ? 'bg-red-50 text-[#B91C1C] dark:bg-red-950/60 dark:text-red-300'
                           : step.tone === 'emerald'
-                            ? 'bg-emerald-50 text-[#0B6E54]'
+                            ? 'bg-emerald-50 text-[#0B6E54] dark:bg-emerald-950/60 dark:text-emerald-300'
                             : step.tone === 'amber'
-                              ? 'bg-amber-50 text-[#92400E]'
-                              : 'bg-[#E8ECF6] text-[#2E2396]';
+                              ? 'bg-amber-50 text-[#92400E] dark:bg-amber-950/60 dark:text-amber-300'
+                              : 'bg-[#E8ECF6] text-[#2E2396] dark:bg-indigo-950/70 dark:text-indigo-300';
                       return (
                         <motion.div
                           key={`${selectedId}-${replayNonce}-${step.code}`}
@@ -662,7 +672,7 @@ export function AuditWorkbench() {
                             ease: [0.16, 1, 0.3, 1],
                           }}
                           className={`flex items-start gap-3 px-2 py-3 ${
-                            isLatest ? 'bg-[#F6F8FB]' : ''
+                            isLatest ? 'bg-muted/55' : ''
                           }`}
                         >
                           <div
@@ -672,12 +682,12 @@ export function AuditWorkbench() {
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-[#111625]">{step.title}</span>
-                              <span className="font-mono text-xs font-medium text-[#475569]">
+                              <span className="text-xs font-bold text-foreground">{step.title}</span>
+                              <span className="font-mono text-xs font-medium text-muted-foreground">
                                 {step.code}
                               </span>
                             </div>
-                            <p className="mt-0.5 text-xs leading-relaxed text-[#475569]">
+                            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
                               {step.detail}
                             </p>
                           </div>
@@ -691,7 +701,7 @@ export function AuditWorkbench() {
           </div>
 
           {/* Right Pane: Deterministic Python Diff + Live Ruled Paper Ledger */}
-          <div className="flex min-w-0 flex-col justify-between bg-[#F6F8FB]/70 p-5 sm:p-6 lg:col-span-6">
+          <div className="flex min-w-0 flex-col justify-between bg-background/60 p-5 sm:p-6 lg:col-span-6">
             <AnimatePresence mode="wait">
               <motion.div
                 key={isSandbox ? `sandbox-${sandboxPassed}-${sandboxAlerts.join('-')}` : selectedId}
@@ -703,10 +713,10 @@ export function AuditWorkbench() {
               >
                 {isSandbox ? (
                   /* Linear Code-Diff Style Deterministic Audit Feed */
-                  <div className="overflow-hidden border border-border bg-white">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[#F6F8FB] px-3.5 py-2.5 sm:px-4">
-                      <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#111625]">
-                        <AppIcon name="terminal" className="text-sm text-[#2E2396]" />
+                  <div className="overflow-hidden rounded-xl border border-border bg-card">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/60 px-3.5 py-2.5 sm:px-4">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
+                        <AppIcon name="terminal" className="text-sm text-[#2E2396] dark:text-indigo-400" />
                         python_auditor.py — Kiểm toán trực tiếp
                       </span>
                       <Badge variant={sandboxPassed ? 'emerald' : 'destructive'}>
@@ -714,7 +724,7 @@ export function AuditWorkbench() {
                       </Badge>
                     </div>
                     <div className="divide-y divide-border font-mono text-xs">
-                      <div className="flex flex-col gap-0.5 bg-emerald-50/55 px-3.5 py-2 text-[#0B6E54] sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:px-4">
+                      <div className="flex flex-col gap-0.5 bg-emerald-50/55 px-3.5 py-2 text-[#0B6E54] sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:px-4 dark:bg-emerald-950/35 dark:text-emerald-300">
                         <span>+ computed_total_vnd</span>
                         <span className="font-bold tabular-nums">
                           {sandboxQty} × {formatCurrencyVi(sandboxUnitPrice)} ={' '}
@@ -724,8 +734,8 @@ export function AuditWorkbench() {
                       <div
                         className={`flex flex-col gap-0.5 px-3.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:px-4 ${
                           hasPriceShock
-                            ? 'bg-amber-50 text-[#92400E]'
-                            : 'bg-white text-[#475569]'
+                            ? 'bg-amber-50 text-[#92400E] dark:bg-amber-950/45 dark:text-amber-300'
+                            : 'bg-card text-muted-foreground'
                         }`}
                       >
                         <span>{hasPriceShock ? '! price_deviation' : '  price_deviation'}</span>
@@ -737,8 +747,8 @@ export function AuditWorkbench() {
                       <div
                         className={`flex flex-col gap-0.5 px-3.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:px-4 ${
                           sandboxSimulateDup
-                            ? 'bg-red-50 text-[#B91C1C]'
-                            : 'bg-white text-[#475569]'
+                            ? 'bg-red-50 text-[#B91C1C] dark:bg-red-950/45 dark:text-red-300'
+                            : 'bg-card text-muted-foreground'
                         }`}
                       >
                         <span>
@@ -752,17 +762,17 @@ export function AuditWorkbench() {
                   </div>
                 ) : (
                   <div
-                    className={`p-4 transition-colors ${
+                    className={`rounded-xl border border-border p-4 transition-colors ${
                       isComplete
                         ? scenario.pythonCheckPassed
-                          ? 'bg-emerald-50/90'
-                          : 'bg-red-50/90'
-                        : 'bg-white'
+                          ? 'bg-emerald-50/90 dark:bg-emerald-950/40'
+                          : 'bg-red-50/90 dark:bg-red-950/40'
+                        : 'bg-card'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#111625]">
-                        <AppIcon name="terminal" className="text-base text-[#2E2396]" />
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+                        <AppIcon name="terminal" className="text-base text-[#2E2396] dark:text-indigo-400" />
                         {scenario.pythonCheckLabel}
                       </span>
                       {isComplete && (
@@ -771,19 +781,19 @@ export function AuditWorkbench() {
                         </Badge>
                       )}
                     </div>
-                    <div className="mt-2.5 bg-white px-3 py-2 font-mono text-xs text-[#111625]">
+                    <div className="mt-2.5 rounded-lg border border-border bg-card px-3 py-2 font-mono text-xs text-foreground">
                       {scenario.pythonCheckFormula}
                     </div>
                   </div>
                 )}
 
                 {/* Simulated Vietnamese Lined Ledger Row ("Sổ Ô Ly") */}
-                <div className="notebook-ledger overflow-hidden border-t border-b border-border">
-                  <div className="flex flex-col items-start gap-1 border-b border-border bg-[#FFFDF5] px-4 py-2.5 pl-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:pl-16">
-                    <span className="text-xs font-bold text-[#111625]">
+                <div className="notebook-ledger overflow-hidden rounded-xl border border-border">
+                  <div className="flex flex-col items-start gap-1 border-b border-border bg-[#FFFDF5] px-4 py-2.5 pl-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:pl-16 dark:bg-[#161E33]">
+                    <span className="text-xs font-bold text-foreground">
                       Kết quả dự kiến trên Sổ Kế toán Ô Ly
                     </span>
-                    <span className="font-mono text-xs font-semibold text-[#2E2396]">
+                    <span className="font-mono text-xs font-semibold text-[#2E2396] dark:text-indigo-300">
                       {isSandbox
                         ? 'S2d-HKD (Vật liệu / Hàng hóa)'
                         : scenario.ledgerRow.bookSheet}
@@ -792,10 +802,10 @@ export function AuditWorkbench() {
 
                   <div className="flex flex-col gap-2.5 px-4 py-3.5 pl-6 sm:flex-row sm:flex-nowrap sm:items-start sm:gap-3 sm:py-4 sm:pl-4">
                     <div className="flex items-center gap-2 sm:block sm:w-16 sm:shrink-0 sm:text-center">
-                      <div className="font-mono text-xs font-bold text-[#111625] tabular-nums">
+                      <div className="font-mono text-xs font-bold text-foreground tabular-nums">
                         12/11
                       </div>
-                      <div className="inline-block rounded bg-slate-200/80 px-2 py-0.5 text-xs font-semibold text-[#111625] sm:mt-1">
+                      <div className="inline-block rounded bg-secondary px-2 py-0.5 text-xs font-semibold text-foreground sm:mt-1">
                         {isSandbox
                           ? sandboxSimulateDup
                             ? 'CK/QR'
@@ -806,7 +816,7 @@ export function AuditWorkbench() {
 
                     <div className="min-w-0 flex-1 sm:pl-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-[#111625]">
+                        <span className="text-sm font-bold text-foreground">
                           {isSandbox
                             ? sandboxPartner.trim() || 'Nhà cung cấp mới'
                             : selectedId === 'cross_transfer' && resolution === 'merged'
@@ -814,20 +824,22 @@ export function AuditWorkbench() {
                               : scenario.ledgerRow.counterparty}
                         </span>
                         {!isSandbox && selectedId === 'cross_transfer' && resolution === 'merged' && (
-                          <Badge variant="secondary" className="text-[#2E2396]">
+                          <Badge variant="secondary" className="text-[#2E2396] dark:text-indigo-300">
                             <AppIcon name="link" className="text-xs" />
                             Đối chiếu kép
                           </Badge>
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-[#475569]">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {isSandbox
                           ? `Cà phê rang xay (SL: ${sandboxQty} kg × ${formatCurrencyVi(sandboxUnitPrice)})`
                           : scenario.ledgerRow.itemsSummary}
                       </p>
                       <div
                         className={`mt-2 text-xs font-semibold ${
-                          isSandbox && !sandboxPassed ? 'text-[#B91C1C]' : 'text-[#2E2396]'
+                          isSandbox && !sandboxPassed
+                            ? 'text-[#B91C1C] dark:text-red-400'
+                            : 'text-[#2E2396] dark:text-indigo-300'
                         }`}
                       >
                         {isSandbox
@@ -842,8 +854,8 @@ export function AuditWorkbench() {
                       <div
                         className={`font-mono text-base font-extrabold tabular-nums ${
                           !isSandbox && scenario.ledgerRow.isRevenue
-                            ? 'text-[#0B6E54]'
-                            : 'text-[#111625]'
+                            ? 'text-[#0B6E54] dark:text-emerald-400'
+                            : 'text-foreground'
                         }`}
                       >
                         {isSandbox ? (
@@ -865,7 +877,7 @@ export function AuditWorkbench() {
                             </Badge>
                           )
                         ) : !isComplete ? (
-                          <Badge variant="outline" className="text-[#475569]">
+                          <Badge variant="outline" className="text-muted-foreground">
                             Đang kiểm toán...
                           </Badge>
                         ) : effectiveOutcome === 'recorded' ? (
@@ -884,8 +896,8 @@ export function AuditWorkbench() {
 
                 {/* Live Warning Explain for Interactive Sandbox */}
                 {isSandbox && sandboxAlerts.length > 0 && (
-                  <div className="bg-[#FFFDF5] p-4 text-xs leading-relaxed text-[#111625]">
-                    <span className="font-bold text-[#B91C1C]">Câu hỏi Keiki sẽ hỏi chủ hộ: </span>
+                  <div className="rounded-xl border border-amber-300/60 bg-[#FFFDF5] p-4 text-xs leading-relaxed text-foreground dark:border-amber-500/30 dark:bg-amber-950/30">
+                    <span className="font-bold text-[#B91C1C] dark:text-red-400">Câu hỏi Keiki sẽ hỏi chủ hộ: </span>
                     {sandboxSimulateDup
                       ? 'Khoản chuyển khoản VietQR này có thanh toán cho hóa đơn giấy #TX-104 hay là đơn mới? '
                       : ''}
@@ -897,14 +909,14 @@ export function AuditWorkbench() {
 
                 {/* Interactive Resolution Widget for Cross Duplicate Preset */}
                 {!isSandbox && isComplete && selectedId === 'cross_transfer' && scenario.questionText && (
-                  <div className="audit-step-enter bg-[#FFFDF5] p-4">
+                  <div className="audit-step-enter rounded-xl border border-border bg-[#FFFDF5] p-4 dark:bg-[#161E33]">
                     <div className="flex items-start gap-2.5">
-                      <AppIcon name="psychology_alt" className="mt-0.5 shrink-0 text-xl text-[#B91C1C]" />
+                      <AppIcon name="psychology_alt" className="mt-0.5 shrink-0 text-xl text-[#B91C1C] dark:text-red-400" />
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold leading-relaxed text-[#111625]">
+                        <p className="text-xs font-bold leading-relaxed text-foreground">
                           "{scenario.questionText}"
                         </p>
-                        <div className="mt-2 text-xs font-semibold text-[#B91C1C]">
+                        <div className="mt-2 text-xs font-semibold text-[#B91C1C] dark:text-red-400">
                           Câu hỏi xác minh tự động từ Keiki
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2">
@@ -936,9 +948,9 @@ export function AuditWorkbench() {
 
             <div className="mt-5">
               <Separator className="mb-3" />
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>Mô phỏng dựa trên quy trình kiểm toán 6 bước thực tế</span>
-                <span className="font-mono font-semibold text-[#0B6E54]">Dữ liệu mẫu cục bộ</span>
+                <span className="font-mono font-semibold text-[#0B6E54] dark:text-emerald-400">Dữ liệu mẫu cục bộ</span>
               </div>
             </div>
           </div>

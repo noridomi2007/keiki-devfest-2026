@@ -181,10 +181,10 @@ export function AddPage({
         <CardContent className="p-5 sm:p-6">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 className="font-heading text-xl font-bold tracking-tight text-[#111625]">
+              <h2 className="font-heading text-xl font-bold tracking-tight text-foreground">
                 Ghi sổ tự nhiên cùng Trợ lý AI Keiki
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[#475569] sm:text-sm">
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
                 Dành cho mọi Doanh nghiệp Vừa &amp; Nhỏ (SME) và Hộ kinh doanh tại Việt Nam
               </p>
             </div>
@@ -250,17 +250,17 @@ export function AddPage({
                   type="button"
                   disabled={isUploading || isRunning}
                   onClick={() => receiptInputRef.current?.click()}
-                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[#2E2396] hover:underline"
+                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[#2E2396] hover:underline dark:text-indigo-300"
                 >
                   <AppIcon name="photo_camera" className="text-sm" />
                   Mở Camera sau ĐT
                 </button>
-                <span className="text-slate-300">•</span>
+                <span className="text-muted-foreground/60">•</span>
                 <button
                   type="button"
                   disabled={isUploading || isRunning}
                   onClick={() => receiptGalleryInputRef.current?.click()}
-                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[#0B6E54] hover:underline"
+                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[#0B6E54] hover:underline dark:text-emerald-400"
                 >
                   <AppIcon name="photo_library" className="text-sm" />
                   Chọn ảnh hóa đơn từ Album ĐT
@@ -284,18 +284,18 @@ export function AddPage({
               type="button"
               disabled={isUploading || isRunning}
               onClick={handleClipboardButton}
-              className="card-interactive group flex cursor-pointer items-center gap-4 rounded-2xl border border-[#0B6E54]/35 bg-gradient-to-r from-emerald-50/85 to-white p-4 text-left text-[#111625] transition hover:border-[#0B6E54]/60 disabled:opacity-60"
+              className="card-interactive group flex cursor-pointer items-center gap-4 rounded-2xl border border-[#0B6E54]/35 bg-gradient-to-r from-emerald-50/85 to-white p-4 text-left text-foreground transition hover:border-[#0B6E54]/60 disabled:opacity-60 dark:border-emerald-500/35 dark:from-emerald-950/55 dark:to-card"
             >
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#0B6E54] text-white shadow-xs transition-transform duration-300 group-hover:scale-105">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#0B6E54] text-white shadow-xs transition-transform duration-300 group-hover:scale-105 dark:bg-emerald-600">
                 <AppIcon name="content_paste_go" className="text-3xl" />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="text-base font-bold text-[#0B6E54] sm:text-lg">
+                <div className="text-base font-bold text-[#0B6E54] sm:text-lg dark:text-emerald-300">
                   {vi.actions.pasteTransfer}
                 </div>
-                <div className="text-xs text-[#475569]">{vi.actions.pasteTransferSub}</div>
+                <div className="text-xs text-muted-foreground">{vi.actions.pasteTransferSub}</div>
               </div>
-              <AppIcon name="chevron_right" className="text-2xl text-[#0B6E54] transition-transform group-hover:translate-x-1" />
+              <AppIcon name="chevron_right" className="text-2xl text-[#0B6E54] transition-transform group-hover:translate-x-1 dark:text-emerald-400" />
             </button>
 
             {/* 3. Speak Voice Input */}
@@ -305,13 +305,13 @@ export function AddPage({
               onClick={() => setVoiceBoxOpen((v) => !v)}
               className={`card-interactive group flex cursor-pointer items-center gap-4 rounded-2xl border p-4 text-left transition ${
                 isRecording
-                  ? 'border-[#B91C1C] bg-red-50 text-[#B91C1C] shadow-md shadow-red-900/10'
-                  : 'border-border bg-[#F6F8FB] text-[#111625] hover:border-[#2E2396]'
+                  ? 'border-[#B91C1C] bg-red-50 text-[#B91C1C] shadow-md shadow-red-900/10 dark:border-red-500/60 dark:bg-red-950/60 dark:text-red-300'
+                  : 'border-border bg-muted/45 text-foreground hover:border-[#2E2396] dark:hover:border-indigo-400'
               }`}
             >
               <span
                 className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white transition-transform duration-300 group-hover:scale-105 ${
-                  isRecording ? 'animate-pulse bg-[#B91C1C]' : 'bg-[#2E2396]'
+                  isRecording ? 'animate-pulse bg-[#B91C1C]' : 'bg-[#2E2396] dark:bg-indigo-600'
                 }`}
               >
                 {isRecording ? (
@@ -328,9 +328,9 @@ export function AddPage({
                 <div className="text-base font-bold sm:text-lg">
                   {isRecording ? vi.actions.stopRecording : vi.actions.speakVoice}
                 </div>
-                <div className="text-xs text-[#475569]">{vi.actions.speakVoiceSub}</div>
+                <div className="text-xs text-muted-foreground">{vi.actions.speakVoiceSub}</div>
               </div>
-              <AppIcon name={voiceBoxOpen ? 'expand_less' : 'expand_more'} className="text-2xl text-[#2E2396]" />
+              <AppIcon name={voiceBoxOpen ? 'expand_less' : 'expand_more'} className="text-2xl text-[#2E2396] dark:text-indigo-400" />
             </button>
           </div>
 
@@ -344,9 +344,9 @@ export function AddPage({
                 transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
                 className="overflow-hidden"
               >
-                <div className="mt-4 rounded-xl border border-[#2E2396]/15 bg-[#F6F8FB] p-4">
+                <div className="mt-4 rounded-xl border border-[#2E2396]/15 bg-muted/45 p-4 dark:border-indigo-400/25">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#2E2396]">
+                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#2E2396] dark:text-indigo-300">
                   <AppIcon name="mic" className="text-base" />
                   Ghi âm giọng nói hoặc nhập câu lệnh tiếng Việt:
                 </span>
@@ -365,7 +365,7 @@ export function AddPage({
                     size="sm"
                     variant="outline"
                     onClick={() => mobileAudioInputRef.current?.click()}
-                    className="text-[#2E2396]"
+                    className="text-[#2E2396] dark:text-indigo-300"
                   >
                     <AppIcon name="smartphone" className="text-base" />
                     Tải file âm thanh ĐT
@@ -377,7 +377,7 @@ export function AddPage({
                 rows={2}
                 value={spokenText}
                 onChange={(e) => setSpokenText(e.target.value)}
-                className="mt-2.5 w-full rounded-xl border border-border bg-white p-3 text-sm font-medium text-[#111625] focus:border-[#2E2396] focus:outline-none"
+                className="mt-2.5 w-full rounded-xl border border-border bg-card p-3 text-sm font-medium text-foreground focus:border-[#2E2396] focus:outline-none dark:focus:border-indigo-400"
                 placeholder="Ví dụ: Hôm nay xuất bán 20 đơn hàng tổng cộng 3 triệu 500 nghìn..."
               />
 
@@ -387,7 +387,7 @@ export function AddPage({
                     key={idx}
                     type="button"
                     onClick={() => setSpokenText(s)}
-                    className="cursor-pointer rounded-lg border border-border bg-white px-2.5 py-1 text-xs text-[#475569] hover:border-[#2E2396] hover:text-[#2E2396]"
+                    className="cursor-pointer rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground hover:border-[#2E2396] hover:text-[#2E2396] dark:hover:border-indigo-400 dark:hover:text-indigo-300"
                   >
                     Mẫu {idx + 1}: "{s.slice(0, 42)}..."
                   </button>
@@ -411,23 +411,23 @@ export function AddPage({
           </AnimatePresence>
 
           {infoMsg && (
-            <div className="mt-4 flex items-start gap-2 rounded-xl border border-[#2E2396]/25 bg-indigo-50/70 p-3 text-xs font-medium text-[#2E2396]">
+            <div className="mt-4 flex items-start gap-2 rounded-xl border border-[#2E2396]/25 bg-indigo-50/70 p-3 text-xs font-medium text-[#2E2396] dark:border-indigo-400/35 dark:bg-indigo-950/50 dark:text-indigo-300">
               <AppIcon name="help" className="mt-0.5 shrink-0 text-base" />
               <span>{infoMsg}</span>
             </div>
           )}
 
           {errorMsg && (
-            <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#B91C1C]/35 bg-red-50 p-3 text-sm font-medium text-[#B91C1C]">
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#B91C1C]/35 bg-red-50 p-3 text-sm font-medium text-[#B91C1C] dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300">
               <AppIcon name="warning" className="shrink-0 text-lg" />
               <span>{errorMsg}</span>
             </div>
           )}
 
-          <div className="mt-4 flex items-start gap-2 rounded-xl bg-[#F6F8FB] p-3 text-xs text-[#475569]">
-            <AppIcon name="shield" className="mt-0.5 shrink-0 text-sm text-[#0B6E54]" />
+          <div className="mt-4 flex items-start gap-2 rounded-xl bg-muted/55 p-3 text-xs text-muted-foreground">
+            <AppIcon name="shield" className="mt-0.5 shrink-0 text-sm text-[#0B6E54] dark:text-emerald-400" />
             <span>
-              <strong className="text-[#111625]">Minh bạch xử lý AI:</strong> Khi cô/chú chụp ảnh,
+              <strong className="text-foreground">Minh bạch xử lý AI:</strong> Khi cô/chú chụp ảnh,
               dán ảnh VietQR hoặc ghi âm, dữ liệu chứng từ được gửi qua máy chủ bảo mật tới{' '}
               <strong>Google Gemini API</strong> để bóc tách chữ viết tay/giọng nói trước khi đối
               chiếu số học và lưu sổ riêng tư cho hộ kinh doanh.

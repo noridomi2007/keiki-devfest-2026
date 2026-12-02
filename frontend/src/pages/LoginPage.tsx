@@ -23,6 +23,8 @@ function speakGuideLocally(text: string): void {
 }
 
 interface LoginPageProps {
+  isDark: boolean;
+  onToggleTheme: () => void;
   largeText: boolean;
   onToggleLargeText: () => void;
   onOpenMobileModal: () => void;
@@ -32,6 +34,8 @@ interface LoginPageProps {
 }
 
 export function LoginPage({
+  isDark,
+  onToggleTheme,
   largeText,
   onToggleLargeText,
   onOpenMobileModal,
@@ -40,9 +44,9 @@ export function LoginPage({
   onLoginSuccess,
 }: LoginPageProps) {
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-[#F6F8FB] text-[#111625]">
+    <div className="flex min-h-screen flex-col justify-between bg-background text-foreground">
       {/* Sticky Minimal Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-border bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur">
         <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             {onBackToLanding && (
@@ -60,7 +64,7 @@ export function LoginPage({
             <div className="flex items-center gap-2.5">
               <KeikiMark className="h-9 w-9" />
               <div className="flex items-center gap-2">
-                <span className="font-heading text-lg font-extrabold tracking-tight text-[#111625]">
+                <span className="font-heading text-lg font-extrabold tracking-tight text-foreground">
                   Keiki
                 </span>
               </div>
@@ -73,7 +77,7 @@ export function LoginPage({
               variant="outline"
               size="sm"
               onClick={onOpenMobileModal}
-              className="h-9 border-[#2E2396]/30 text-xs font-bold text-[#2E2396]"
+              className="h-9 border-[#2E2396]/30 text-xs font-bold text-[#2E2396] dark:border-indigo-400/35 dark:text-indigo-300"
             >
               <AppIcon name="qr_code_scanner" className="text-base" />
               <span className="hidden sm:inline">Mở trên Điện thoại</span>
@@ -92,6 +96,19 @@ export function LoginPage({
             >
               <AppIcon name="volume_up" className="text-base" />
               <span className="hidden md:inline">Nghe hướng dẫn</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant={isDark ? 'default' : 'outline'}
+              size="sm"
+              onClick={onToggleTheme}
+              aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+              title={isDark ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối'}
+              className="h-9 text-xs font-bold"
+            >
+              <AppIcon name={isDark ? 'sun' : 'moon'} className="text-base" />
+              <span className="hidden sm:inline">{isDark ? 'Sáng' : 'Tối'}</span>
             </Button>
 
             <Button
@@ -116,7 +133,7 @@ export function LoginPage({
         />
       </main>
 
-      <footer className="px-4 py-5 text-center text-xs text-[#475569]">
+      <footer className="px-4 py-5 text-center text-xs text-muted-foreground">
         Hỗ trợ Doanh nghiệp Vừa &amp; Nhỏ (SME) và Hộ Kinh Doanh toàn quốc • Google Gemini &amp;
         Google Cloud
       </footer>

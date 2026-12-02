@@ -106,25 +106,25 @@ export function LedgerPage({
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <Card className="card-interactive relative gap-1 overflow-hidden p-4">
           <div className="absolute top-0 right-0 left-0 h-[3px] bg-gradient-to-r from-[#0B6E54] to-emerald-400" />
-          <div className="text-xs font-semibold text-[#475569]">Tổng Thu đã ghi sổ</div>
-          <div className="font-heading text-lg font-extrabold text-[#0B6E54] tabular-nums">
+          <div className="text-xs font-semibold text-muted-foreground">Tổng Thu đã ghi sổ</div>
+          <div className="font-heading text-lg font-extrabold text-[#0B6E54] tabular-nums dark:text-emerald-400">
             <OdometerNumber value={`+${formatVnd(totalRev)}`} />
           </div>
         </Card>
         <Card className="card-interactive relative gap-1 overflow-hidden p-4">
           <div className="absolute top-0 right-0 left-0 h-[3px] bg-gradient-to-r from-[#B91C1C] to-rose-400" />
-          <div className="text-xs font-semibold text-[#475569]">Tổng Chi đã ghi sổ</div>
-          <div className="font-heading text-lg font-extrabold text-[#B91C1C] tabular-nums">
+          <div className="text-xs font-semibold text-muted-foreground">Tổng Chi đã ghi sổ</div>
+          <div className="font-heading text-lg font-extrabold text-[#B91C1C] tabular-nums dark:text-red-400">
             <OdometerNumber value={`-${formatVnd(totalExp)}`} />
           </div>
         </Card>
         <Card className="card-interactive relative flex flex-row flex-wrap items-center justify-between gap-2.5 overflow-hidden p-4">
           <div className="absolute top-0 right-0 left-0 h-[3px] bg-gradient-to-r from-[#2E2396] to-indigo-400" />
           <div className="min-w-0">
-            <div className="whitespace-nowrap text-xs font-semibold text-[#475569]">
+            <div className="whitespace-nowrap text-xs font-semibold text-muted-foreground">
               Chênh lệch Thu - Chi
             </div>
-            <div className="font-heading text-lg font-extrabold text-[#2E2396] tabular-nums">
+            <div className="font-heading text-lg font-extrabold text-[#2E2396] tabular-nums dark:text-indigo-300">
               <OdometerNumber value={formatVnd(totalRev - totalExp)} />
             </div>
           </div>
@@ -146,7 +146,7 @@ export function LedgerPage({
           value={filterType}
           onValueChange={(val) => setFilterType(val as 'all' | 'revenue' | 'expense')}
         >
-          <TabsList className="h-9 bg-[#F6F8FB] p-1">
+          <TabsList className="h-9 bg-muted p-1">
             <TabsTrigger value="all" className="cursor-pointer px-3 text-xs font-bold">
               Tất cả
             </TabsTrigger>
@@ -172,14 +172,14 @@ export function LedgerPage({
 
       {/* Vietnamese Lined Notebook ("Vở Ô Ly") Ledger */}
       <Card className="notebook-paper gap-0 py-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[#FFF9DB]/55 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[#FFF9DB]/55 px-4 py-3 dark:bg-[#1A2238]">
           <div className="flex items-center gap-2">
-            <AppIcon name="menu_book" className="text-[#2E2396]" />
-            <h3 className="font-heading font-bold text-[#111625]">
+            <AppIcon name="menu_book" className="text-[#2E2396] dark:text-indigo-400" />
+            <h3 className="font-heading font-bold text-foreground">
               Sổ Ghi Chép Thu Chi Hộ Kinh Doanh
             </h3>
           </div>
-          <Badge variant="outline" className="font-mono text-xs text-[#475569]">
+          <Badge variant="outline" className="font-mono text-xs text-muted-foreground">
             {filtered.length} dòng bút toán
           </Badge>
         </div>
@@ -203,22 +203,22 @@ export function LedgerPage({
                     setSelectedTx(tx);
                   }
                 }}
-                className="group relative flex cursor-pointer flex-col gap-2.5 border-l-[3px] border-l-transparent px-4 py-3.5 transition-all hover:border-l-[#2E2396] hover:bg-[#2E2396]/[0.045] sm:flex-row sm:items-start sm:gap-3"
+                className="group relative flex cursor-pointer flex-col gap-2.5 border-l-[3px] border-l-transparent px-4 py-3.5 transition-all hover:border-l-[#2E2396] hover:bg-[#2E2396]/[0.045] sm:flex-row sm:items-start sm:gap-3 dark:hover:border-l-indigo-400 dark:hover:bg-indigo-500/10"
               >
                 {/* 1px Hairline Date Margin */}
                 <div className="flex items-center gap-2 sm:block sm:w-16 sm:shrink-0 sm:border-r sm:border-border sm:pr-2 sm:text-center">
-                  <div className="font-mono text-xs font-bold text-[#111625] tabular-nums">
+                  <div className="font-mono text-xs font-bold text-foreground tabular-nums">
                     {formatDateVi(tx.date).slice(0, 5)}
                   </div>
-                  <div className="font-mono text-xs text-[#475569]">
+                  <div className="font-mono text-xs text-muted-foreground">
                     {tx.date.slice(0, 4)}
                   </div>
                   <div className="sm:mt-1">
                     <span
                       className={`inline-block rounded px-1.5 py-0.5 text-xs font-bold ${
                         tx.payment_method === 'transfer'
-                          ? 'bg-sky-100 text-sky-900'
-                          : 'bg-slate-200/80 text-[#111625]'
+                          ? 'bg-sky-100 text-sky-900 dark:bg-sky-950/70 dark:text-sky-300'
+                          : 'bg-secondary text-foreground'
                       }`}
                     >
                       {tx.payment_method === 'transfer' ? 'CK/QR' : 'Tiền mặt'}
@@ -230,22 +230,22 @@ export function LedgerPage({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`font-bold text-[#111625] ${
-                        isNeedsReview ? 'red-wavy-underline text-[#B91C1C]' : ''
+                      className={`font-bold text-foreground ${
+                        isNeedsReview ? 'red-wavy-underline text-[#B91C1C] dark:text-red-400' : ''
                       }`}
                     >
                       {tx.counterparty || 'Giao dịch hộ kinh doanh'}
                     </span>
 
                     {hasMergedDocs && (
-                      <Badge variant="secondary" className="text-xs text-[#2E2396]">
+                      <Badge variant="secondary" className="text-xs text-[#2E2396] dark:text-indigo-300">
                         <AppIcon name="link" className="text-xs" />
                         {vi.mergedBadge}
                       </Badge>
                     )}
 
                     {!hasMergedDocs && docCount === 1 && (
-                      <Badge variant="outline" className="text-xs text-[#475569]">
+                      <Badge variant="outline" className="text-xs text-muted-foreground">
                         <AppIcon name="image" className="text-xs" />
                         Có ảnh gốc
                       </Badge>
@@ -253,14 +253,14 @@ export function LedgerPage({
                   </div>
 
                   {tx.transcript && (
-                    <p className="mt-1 inline-flex items-center gap-1 text-xs italic text-[#2E2396]">
+                    <p className="mt-1 inline-flex items-center gap-1 text-xs italic text-[#2E2396] dark:text-indigo-300">
                       <AppIcon name="graphic_eq" className="text-sm" />
                       Giọng nói: "{tx.transcript}"
                     </p>
                   )}
 
                   {tx.items && tx.items.length > 0 && (
-                    <p className="mt-0.5 text-xs text-[#475569] sm:truncate">
+                    <p className="mt-0.5 text-xs text-muted-foreground sm:truncate">
                       {tx.items
                         .map((i) => `${i.name} (SL: ${i.quantity} × ${formatVnd(i.unit_price_vnd)})`)
                         .join(' • ')}
@@ -268,7 +268,7 @@ export function LedgerPage({
                   )}
 
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-[#475569]">
+                    <span className="rounded bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
                       {vi.taxGroupLabels[tx.tax_group] || tx.tax_group}
                     </span>
 
@@ -285,7 +285,7 @@ export function LedgerPage({
                 <div className="flex items-center justify-between border-t border-border/60 pt-2.5 sm:block sm:shrink-0 sm:border-0 sm:pt-0 sm:text-right">
                   <div
                     className={`font-mono text-base font-extrabold tabular-nums sm:text-lg ${
-                      tx.type === 'revenue' ? 'text-[#0B6E54]' : 'text-[#111625]'
+                      tx.type === 'revenue' ? 'text-[#0B6E54] dark:text-emerald-400' : 'text-foreground'
                     }`}
                   >
                     {tx.type === 'revenue' ? '+' : '-'}
@@ -313,30 +313,30 @@ export function LedgerPage({
           {selectedTx && (
             <>
               <DialogHeader className="border-b border-border pb-3">
-                <DialogTitle className="text-lg font-bold text-[#111625]">
+                <DialogTitle className="text-lg font-bold text-foreground">
                   {selectedTx.counterparty || 'Giao dịch'}
                 </DialogTitle>
-                <DialogDescription className="font-mono text-xs text-[#475569]">
+                <DialogDescription className="font-mono text-xs text-muted-foreground">
                   Chi tiết bút toán #{selectedTx.id} • Ngày {formatDateVi(selectedTx.date)}
                 </DialogDescription>
               </DialogHeader>
 
               {txActionError && (
-                <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]">
+                <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C] dark:bg-red-950/50 dark:text-red-300">
                   {txActionError}
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-3 rounded-xl bg-[#F6F8FB] p-4 text-sm sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 rounded-xl bg-muted/55 p-4 text-sm sm:grid-cols-2">
                 <div>
-                  <span className="text-xs text-[#475569]">Số tiền ghi sổ:</span>
-                  <div className="font-mono text-lg font-extrabold text-[#2E2396] tabular-nums">
+                  <span className="text-xs text-muted-foreground">Số tiền ghi sổ:</span>
+                  <div className="font-mono text-lg font-extrabold text-[#2E2396] tabular-nums dark:text-indigo-300">
                     {formatVnd(selectedTx.amount_vnd)}
                   </div>
                 </div>
                 <div>
-                  <span className="text-xs text-[#475569]">Nhóm ngành kinh doanh:</span>
-                  <div className="font-semibold text-[#111625]">
+                  <span className="text-xs text-muted-foreground">Nhóm ngành kinh doanh:</span>
+                  <div className="font-semibold text-foreground">
                     {vi.taxGroupLabels[selectedTx.tax_group]}
                   </div>
                 </div>
@@ -344,8 +344,8 @@ export function LedgerPage({
 
               {(selectedTx.linked_document_ids?.length > 0 || selectedTx.document_id) && (
                 <div className="space-y-2.5">
-                  <h4 className="inline-flex items-center gap-1.5 text-xs font-bold text-[#475569]">
-                    <AppIcon name="attach_file" className="text-sm text-[#2E2396]" />
+                  <h4 className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground">
+                    <AppIcon name="attach_file" className="text-sm text-[#2E2396] dark:text-indigo-400" />
                     Chứng từ gốc lưu trữ đối chiếu ({selectedTx.linked_document_ids.length || 1}{' '}
                     chứng từ)
                   </h4>
@@ -354,17 +354,17 @@ export function LedgerPage({
                       ? selectedTx.linked_document_ids
                       : [selectedTx.document_id!]
                     ).map((docId, idx) => (
-                      <div key={docId} className="overflow-hidden rounded-xl bg-[#F6F8FB] p-2.5">
-                        <div className="mb-1.5 font-mono text-xs font-bold text-[#2E2396]">
+                      <div key={docId} className="overflow-hidden rounded-xl bg-muted/55 p-2.5">
+                        <div className="mb-1.5 font-mono text-xs font-bold text-[#2E2396] dark:text-indigo-300">
                           Chứng từ #{idx + 1} ({docId})
                         </div>
                         {brokenDocIds[docId] ? (
-                          <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-white px-4 py-8 text-center">
-                            <AppIcon name="receipt_long" className="text-3xl text-[#2E2396]" />
-                            <p className="text-xs font-bold text-[#111625]">
+                          <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-4 py-8 text-center">
+                            <AppIcon name="receipt_long" className="text-3xl text-[#2E2396] dark:text-indigo-400" />
+                            <p className="text-xs font-bold text-foreground">
                               Không hiển thị được ảnh chứng từ gốc
                             </p>
-                            <p className="text-xs text-[#475569]">
+                            <p className="text-xs text-muted-foreground">
                               Mã chứng từ: {docId} • {formatVnd(selectedTx.amount_vnd)}
                             </p>
                           </div>
@@ -385,8 +385,8 @@ export function LedgerPage({
               )}
 
               <div className="space-y-2 border-t border-border pt-3">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#111625]">
-                  <AppIcon name="fact_check" className="text-sm text-[#2E2396]" />
+                <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                  <AppIcon name="fact_check" className="text-sm text-[#2E2396] dark:text-indigo-400" />
                   <span>Nhật ký kiểm toán (Audit Trail)</span>
                 </div>
                 {selectedTx.audit_log && selectedTx.audit_log.length > 0 ? (
@@ -394,20 +394,20 @@ export function LedgerPage({
                     {selectedTx.audit_log.map((entry, idx) => (
                       <div
                         key={`${entry.timestamp}-${idx}`}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F8FB] px-3 py-2 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/55 px-3 py-2 text-xs"
                       >
                         <div className="min-w-0 flex-1">
-                          <span className="font-semibold text-[#111625]">{entry.summary}</span>
-                          <span className="ml-2 text-[#475569]">• {entry.actor}</span>
+                          <span className="font-semibold text-foreground">{entry.summary}</span>
+                          <span className="ml-2 text-muted-foreground">• {entry.actor}</span>
                         </div>
-                        <span className="font-mono text-[11px] text-[#475569] tabular-nums">
+                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                           {entry.action} · {entry.timestamp.slice(0, 16).replace('T', ' ')}
                         </span>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-[#475569]">Chưa có thay đổi nào sau khi ghi sổ.</p>
+                  <p className="text-xs text-muted-foreground">Chưa có thay đổi nào sau khi ghi sổ.</p>
                 )}
               </div>
 
@@ -418,7 +418,7 @@ export function LedgerPage({
                     variant="outline"
                     size="sm"
                     onClick={() => handleSoftDeleteTx(selectedTx.id)}
-                    className="border-red-200 text-xs font-bold text-[#B91C1C] hover:bg-red-50"
+                    className="border-red-200 text-xs font-bold text-[#B91C1C] hover:bg-red-50 dark:border-red-500/35 dark:text-red-300 dark:hover:bg-red-950/60"
                   >
                     <AppIcon name="delete_forever" className="text-sm" />
                     Xóa mềm (giữ vết kiểm toán)
@@ -443,11 +443,11 @@ export function LedgerPage({
       {/* Manual Entry Modal */}
       <Dialog open={showManualModal} onOpenChange={setShowManualModal}>
         <DialogContent className="p-0 sm:max-w-md">
-          <DialogHeader className="border-b border-border bg-[#F6F8FB] px-5 py-4">
-            <DialogTitle className="text-lg font-bold text-[#111625]">
+          <DialogHeader className="border-b border-border bg-muted/60 px-5 py-4">
+            <DialogTitle className="text-lg font-bold text-foreground">
               Ghi tay giao dịch vào sổ
             </DialogTitle>
-            <DialogDescription className="text-xs text-[#475569]">
+            <DialogDescription className="text-xs text-muted-foreground">
               Bổ sung giao dịch tiền mặt hoặc chuyển khoản phát sinh trực tiếp.
             </DialogDescription>
           </DialogHeader>
@@ -455,18 +455,18 @@ export function LedgerPage({
           <form onSubmit={handleCreateManual} className="space-y-4 p-5">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-[#111625]">Loại giao dịch</label>
+                <label className="block text-xs font-bold text-foreground">Loại giao dịch</label>
                 <select
                   value={manualType}
                   onChange={(e) => setManualType(e.target.value as 'revenue' | 'expense')}
-                  className="mt-1 h-10 w-full rounded-xl border border-border bg-[#F6F8FB] px-3 text-sm font-semibold text-[#111625]"
+                  className="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground"
                 >
                   <option value="revenue">Thu vào (Doanh thu)</option>
                   <option value="expense">Chi ra (Chi phí)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#111625]">Ngày ghi sổ</label>
+                <label className="block text-xs font-bold text-foreground">Ngày ghi sổ</label>
                 <Input
                   type="date"
                   value={manualDate}
@@ -477,7 +477,7 @@ export function LedgerPage({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#111625]">Số tiền (VND)</label>
+              <label className="block text-xs font-bold text-foreground">Số tiền (VND)</label>
               <Input
                 type="number"
                 required
@@ -485,12 +485,12 @@ export function LedgerPage({
                 step={1000}
                 value={manualAmount}
                 onChange={(e) => setManualAmount(e.target.value)}
-                className="mt-1 font-mono text-base font-bold text-[#2E2396]"
+                className="mt-1 font-mono text-base font-bold text-[#2E2396] dark:text-indigo-300"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#111625]">
+              <label className="block text-xs font-bold text-foreground">
                 Đối tác / Nội dung diễn giải
               </label>
               <Input
@@ -503,13 +503,13 @@ export function LedgerPage({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#111625]">
+              <label className="block text-xs font-bold text-foreground">
                 Hình thức thanh toán
               </label>
               <select
                 value={manualPayment}
                 onChange={(e) => setManualPayment(e.target.value as 'cash' | 'transfer')}
-                className="mt-1 h-10 w-full rounded-xl border border-border bg-[#F6F8FB] px-3 text-sm text-[#111625]"
+                className="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground"
               >
                 <option value="cash">Tiền mặt</option>
                 <option value="transfer">Chuyển khoản / VietQR</option>
@@ -517,7 +517,7 @@ export function LedgerPage({
             </div>
 
             {manualError && (
-              <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]">
+              <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C] dark:bg-red-950/50 dark:text-red-300">
                 {manualError}
               </div>
             )}

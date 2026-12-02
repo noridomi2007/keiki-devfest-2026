@@ -115,11 +115,11 @@ export function HouseholdProfileModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto p-5 sm:max-w-xl">
         <DialogHeader className="border-b border-border pb-3">
-          <DialogTitle className="flex items-center gap-2 text-lg font-bold text-[#111625]">
-            <AppIcon name="tune" className="text-xl text-[#2E2396]" />
+          <DialogTitle className="flex items-center gap-2 text-lg font-bold text-foreground">
+            <AppIcon name="tune" className="text-xl text-[#2E2396] dark:text-indigo-400" />
             Hồ sơ Hộ kinh doanh &amp; Chủ quyền Dữ liệu
           </DialogTitle>
-          <DialogDescription className="text-xs text-[#475569]">
+          <DialogDescription className="text-xs text-muted-foreground">
             Thông tin này được in tự động lên tiêu đề các mẫu sổ kế toán khi xuất tệp Excel.
           </DialogDescription>
         </DialogHeader>
@@ -127,7 +127,7 @@ export function HouseholdProfileModal({
         <form onSubmit={handleSaveProfile} className="space-y-3 text-sm">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-bold text-[#111625]">Tên cửa hàng / HKD</label>
+              <label className="block text-xs font-bold text-foreground">Tên cửa hàng / HKD</label>
               <Input
                 type="text"
                 required
@@ -137,7 +137,7 @@ export function HouseholdProfileModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-[#111625]">Chủ hộ kinh doanh</label>
+              <label className="block text-xs font-bold text-foreground">Chủ hộ kinh doanh</label>
               <Input
                 type="text"
                 required
@@ -150,7 +150,7 @@ export function HouseholdProfileModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-bold text-[#111625]">Mã số thuế (MST)</label>
+              <label className="block text-xs font-bold text-foreground">Mã số thuế (MST)</label>
               <Input
                 type="text"
                 value={taxCode}
@@ -160,7 +160,7 @@ export function HouseholdProfileModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-[#111625]">Số điện thoại</label>
+              <label className="block text-xs font-bold text-foreground">Số điện thoại</label>
               <Input
                 type="text"
                 value={phone}
@@ -171,7 +171,7 @@ export function HouseholdProfileModal({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#111625]">Địa chỉ kinh doanh</label>
+            <label className="block text-xs font-bold text-foreground">Địa chỉ kinh doanh</label>
             <Input
               type="text"
               value={address}
@@ -181,7 +181,7 @@ export function HouseholdProfileModal({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#111625]">Ngành nghề chính</label>
+            <label className="block text-xs font-bold text-foreground">Ngành nghề chính</label>
             <Input
               type="text"
               value={businessSector}
@@ -192,13 +192,13 @@ export function HouseholdProfileModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-bold text-[#111625]">Nhóm doanh thu năm</label>
+              <label className="block text-xs font-bold text-foreground">Nhóm doanh thu năm</label>
               <select
                 value={revenueTier}
                 onChange={(e) =>
                   setRevenueTier(e.target.value as 'under_500m' | '500m_to_3b' | 'over_3b')
                 }
-                className="mt-1 h-10 w-full rounded-xl border border-border bg-[#F6F8FB] px-3 text-xs font-semibold text-[#111625]"
+                className="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground"
               >
                 <option value="under_500m">Dưới 500 triệu/năm (Miễn thuế)</option>
                 <option value="500m_to_3b">Từ 500 triệu – 3 tỷ/năm</option>
@@ -206,13 +206,13 @@ export function HouseholdProfileModal({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-[#111625]">Phương pháp tính thuế</label>
+              <label className="block text-xs font-bold text-foreground">Phương pháp tính thuế</label>
               <select
                 value={taxMethod}
                 onChange={(e) =>
                   setTaxMethod(e.target.value as 'percentage_revenue' | 'net_income')
                 }
-                className="mt-1 h-10 w-full rounded-xl border border-border bg-[#F6F8FB] px-3 text-xs font-semibold text-[#111625]"
+                className="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground"
               >
                 <option value="percentage_revenue">Tỷ lệ % trên doanh thu (S2a-HKD)</option>
                 <option value="net_income">Doanh thu trừ chi phí (S2b/S2c-HKD)</option>
@@ -224,7 +224,7 @@ export function HouseholdProfileModal({
             <a
               href={api.getHouseholdBackupUrl()}
               download
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-[#F6F8FB] px-3 py-2 text-xs font-bold text-[#2E2396] hover:bg-[#ECEFF7]"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/60 px-3 py-2 text-xs font-bold text-[#2E2396] hover:bg-accent dark:text-indigo-300"
             >
               <AppIcon name="download" className="text-sm" />
               Tải bản sao lưu JSON toàn bộ sổ
@@ -241,8 +241,8 @@ export function HouseholdProfileModal({
           <>
             <Separator />
             <form onSubmit={handleChangePassword} className="space-y-2.5 text-sm">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#111625]">
-                <AppIcon name="key" className="text-sm text-[#0B6E54]" />
+              <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                <AppIcon name="key" className="text-sm text-[#0B6E54] dark:text-emerald-400" />
                 <span>Đổi mật khẩu tài khoản SĐT</span>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -272,12 +272,12 @@ export function HouseholdProfileModal({
         )}
 
         {statusMsg && (
-          <div className="rounded-xl bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-[#0B6E54]">
+          <div className="rounded-xl bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-[#0B6E54] dark:bg-emerald-950/50 dark:text-emerald-300">
             {statusMsg}
           </div>
         )}
         {errorMsg && (
-          <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-[#B91C1C]">
+          <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-semibold text-[#B91C1C] dark:bg-red-950/50 dark:text-red-300">
             {errorMsg}
           </div>
         )}

@@ -63,7 +63,7 @@ export function FloatingNavPill({ items, onNavigate, onOpenAuth }: FloatingNavPi
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 16, scale: 0.96 }}
           transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-          className="fixed bottom-6 left-1/2 z-50 hidden -translate-x-1/2 items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#111625]/95 p-1.5 text-white shadow-xl backdrop-blur-md lg:flex"
+          className="fixed bottom-6 left-1/2 z-50 hidden -translate-x-1/2 items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#111625]/95 p-1.5 text-white shadow-xl backdrop-blur-md lg:flex dark:border-indigo-400/25 dark:bg-[#141B2F]/95"
         >
           <button
             type="button"
@@ -108,7 +108,7 @@ export function FloatingNavPill({ items, onNavigate, onOpenAuth }: FloatingNavPi
           <button
             type="button"
             onClick={onOpenAuth}
-            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#2E2396] px-4 text-xs font-bold text-white transition hover:bg-[#3A2EB5]"
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#2E2396] px-4 text-xs font-bold text-white transition hover:bg-[#3A2EB5] dark:bg-indigo-600 dark:hover:bg-indigo-500"
           >
             <span>Mở sổ ngay</span>
             <AppIcon name="arrow_forward" className="text-xs" />

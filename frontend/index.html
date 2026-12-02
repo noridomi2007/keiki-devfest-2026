@@ -17,8 +17,18 @@
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <title>Keiki — Sổ Cái Kiểm Toán Tự Nhiên cho Hộ Kinh Doanh & SME</title>
+    <script>
+      (function () {
+        try {
+          var theme = JSON.parse(localStorage.getItem('keiki_theme') || '"light"');
+          if (theme === 'dark') document.documentElement.classList.add('dark');
+          var large = JSON.parse(localStorage.getItem('keiki_large_text') || 'false');
+          if (large === true) document.documentElement.classList.add('large-text-mode');
+        } catch (_) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#F6F8FB] text-[#111625] antialiased">
+  <body class="bg-background text-foreground antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
