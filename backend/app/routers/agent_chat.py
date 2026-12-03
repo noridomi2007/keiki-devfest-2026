@@ -317,13 +317,12 @@ async def _tool_evaluate_tt152_and_loan(hid: str, month: str) -> tuple[AgentChat
     )
 
 
-@router.post("/chat", response_model=AgentChatResponse)
-async def chat_with_agent(
-    payload: AgentChatRequest,
-    session: dict[str, Any] = Depends(require_session),
+async def run_agent_chat_for_household(
+    hid: str,
+    actor: str,
+    message: str,
+    month: str | None = None,
 ) -> AgentChatResponse:
-    hid = str(session.get("hid", ""))
-    actor = str(session.get("owner") or "Chủ hộ")
     allowed, quota = repo.consume_ai_quota(hid, "chat")
     if not allowed:
         raise ApiError(
@@ -335,8 +334,8 @@ async def chat_with_agent(
                 "Hạn mức sẽ tự làm mới vào đầu tháng sau."
             ),
         )
-    month = (payload.month or "2026-11")[:7]
-    clean_msg = sanitize_prompt_input(payload.message or "").strip()
+    month = (month or datetime.now(timezone.utc).strftime("%Y-%m"))[:7]
+    clean_msg = sanitize_prompt_input(message or "").strip()
     norm = normalize_text(clean_msg)
 
     tool_calls: list[AgentChatToolCall] = []
@@ -484,4 +483,19 @@ async def chat_with_agent(
             "Đánh giá độ sẵn sàng hồ sơ vay vốn tháng này",
         ],
         data_updated=data_updated,
+    )
+
+
+@router.post("/chat", response_model=AgentChatResponse)
+async def chat_with_agent(
+    payload: AgentChatRequest,
+    session: dict[str, Any] = Depends(require_session),
+) -> AgentChatResponse:
+    hid = str(session.get("hid", ""))
+    actor = str(session.get("owner") or "Chủ hộ")
+    return await run_agent_chat_for_household(
+        hid=hid,
+        actor=actor,
+        message=payload.message or "",
+        month=payload.month or "2026-11",
     )

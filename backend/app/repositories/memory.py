@@ -73,6 +73,12 @@ CREATE TABLE IF NOT EXISTS otp_codes (
     otp_key TEXT PRIMARY KEY,
     data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS telegram_links (
+    chat_id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tg_hh ON telegram_links(household_id);
 """
 
 
@@ -101,6 +107,7 @@ class MemoryRepo:
     COL_REVOKED_JTIS = "keiki_revoked_jtis"
     COL_AI_USAGE = "keiki_ai_usage"
     COL_OTP_CODES = "keiki_otp_codes"
+    COL_TELEGRAM_LINKS = "keiki_telegram_links"
 
     def __init__(
         self,
@@ -119,6 +126,7 @@ class MemoryRepo:
         self.revoked_jtis: dict[str, int] = {}
         self.ai_usage: dict[str, dict[str, int]] = {}
         self.otp_codes: dict[str, dict[str, Any]] = {}
+        self.telegram_links: dict[str, dict[str, Any]] = {}
         self.household_info: dict[str, str] = {}
 
         self._persistence_enabled: bool = persist
@@ -223,6 +231,9 @@ class MemoryRepo:
                 rec = json.loads(raw)
                 if int(rec.get("expires_at", 0)) >= now:
                     self.otp_codes[str(otp_key)] = rec
+
+            for (chat_id, raw) in conn.execute("SELECT chat_id, data FROM telegram_links"):
+                self.telegram_links[str(chat_id)] = json.loads(raw)
 
             # Prune expired rows opportunistically on startup
             conn.execute("DELETE FROM revoked_jtis WHERE exp < ?", (now,))
@@ -391,6 +402,7 @@ class MemoryRepo:
         self.revoked_jtis.clear()
         self.ai_usage.clear()
         self.otp_codes.clear()
+        self.telegram_links.clear()
         self.household_info.clear()
 
         tax_file = AGENT_DATA_DIR / "tax_codes.json"
@@ -986,6 +998,157 @@ class MemoryRepo:
                 self._fs_delete(self.COL_OTP_CODES, otp_key)
             elif self._firestore_db is None and self._persistence_enabled:
                 self._sqlite_execute("DELETE FROM otp_codes WHERE otp_key = ?", (otp_key,))
+
+    # ------------------------------------------------------------------
+    # Telegram Bot Account Linking (chat_id <-> household_id)
+    # ------------------------------------------------------------------
+
+    def save_telegram_link(self, chat_id: str, record: dict[str, Any]) -> dict[str, Any]:
+        clean_chat = str(chat_id).strip()
+        hid = str(record.get("household_id") or "").strip()
+        with self._lock:
+            now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            clean = {
+                "chat_id": clean_chat,
+                "household_id": hid,
+                "telegram_username": str(record.get("telegram_username") or "").strip(),
+                "telegram_first_name": str(record.get("telegram_first_name") or "").strip(),
+                "daily_summary_enabled": bool(record.get("daily_summary_enabled", True)),
+                "last_summary_date": str(record.get("last_summary_date") or ""),
+                "last_threshold_notified": str(record.get("last_threshold_notified") or ""),
+                "linked_at": str(record.get("linked_at") or now_iso),
+                "updated_at": now_iso,
+            }
+            self.telegram_links[clean_chat] = clean
+            if self._entity_firestore:
+                self._fs_set(self.COL_TELEGRAM_LINKS, clean_chat, clean)
+            elif self._firestore_db is None and self._persistence_enabled:
+                self._sqlite_execute(
+                    "INSERT OR REPLACE INTO telegram_links (chat_id, household_id, data) VALUES (?, ?, ?)",
+                    (clean_chat, hid, json.dumps(clean, ensure_ascii=False)),
+                )
+            return dict(clean)
+
+    def get_telegram_link_by_chat(self, chat_id: str) -> dict[str, Any] | None:
+        clean_chat = str(chat_id).strip()
+        if not clean_chat:
+            return None
+        if self._entity_firestore:
+            remote = self._fs_get(self.COL_TELEGRAM_LINKS, clean_chat)
+            if remote is not None:
+                self.telegram_links[clean_chat] = dict(remote)
+                return dict(remote)
+            self.telegram_links.pop(clean_chat, None)
+            return None
+        rec = self.telegram_links.get(clean_chat)
+        if rec is not None:
+            return dict(rec)
+        if self._persistence_enabled and self._firestore_db is None and self._db_file.exists():
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._open_sqlite(initialize=True)
+                row = conn.execute("SELECT data FROM telegram_links WHERE chat_id = ?", (clean_chat,)).fetchone()
+                if row:
+                    parsed = json.loads(row[0])
+                    self.telegram_links[clean_chat] = parsed
+                    return dict(parsed)
+            except Exception:
+                pass
+            finally:
+                if conn is not None:
+                    conn.close()
+        return None
+
+    def get_telegram_link_by_household(self, household_id: str) -> dict[str, Any] | None:
+        hid = str(household_id).strip()
+        if not hid:
+            return None
+        if self._entity_firestore:
+            rows = self._fs_query_eq(self.COL_TELEGRAM_LINKS, "household_id", hid)
+            if rows:
+                rec = dict(rows[0])
+                cid = str(rec.get("chat_id") or "")
+                if cid:
+                    self.telegram_links[cid] = rec
+                return rec
+            return None
+        for rec in self.telegram_links.values():
+            if rec.get("household_id") == hid:
+                return dict(rec)
+        if self._persistence_enabled and self._firestore_db is None and self._db_file.exists():
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._open_sqlite(initialize=True)
+                row = conn.execute("SELECT data FROM telegram_links WHERE household_id = ? LIMIT 1", (hid,)).fetchone()
+                if row:
+                    parsed = json.loads(row[0])
+                    cid = str(parsed.get("chat_id") or "")
+                    if cid:
+                        self.telegram_links[cid] = parsed
+                    return dict(parsed)
+            except Exception:
+                pass
+            finally:
+                if conn is not None:
+                    conn.close()
+        return None
+
+    def list_telegram_links(self) -> list[dict[str, Any]]:
+        return [dict(v) for v in self.telegram_links.values()]
+
+    def delete_telegram_link(self, chat_id: str) -> bool:
+        clean_chat = str(chat_id).strip()
+        if not clean_chat:
+            return False
+        with self._lock:
+            existed = self.telegram_links.pop(clean_chat, None) is not None
+            if self._entity_firestore:
+                self._fs_delete(self.COL_TELEGRAM_LINKS, clean_chat)
+            elif self._firestore_db is None and self._persistence_enabled:
+                self._sqlite_execute("DELETE FROM telegram_links WHERE chat_id = ?", (clean_chat,))
+            return existed
+
+    def delete_telegram_link_by_household(self, household_id: str) -> bool:
+        hid = str(household_id).strip()
+        if not hid:
+            return False
+        link = self.get_telegram_link_by_household(hid)
+        if not link:
+            return False
+        return self.delete_telegram_link(str(link["chat_id"]))
+
+    def create_telegram_link_code(
+        self,
+        household_id: str,
+        owner: str = "",
+        ttl_seconds: int = 600,
+    ) -> dict[str, Any]:
+        import secrets as _secrets
+
+        code = _secrets.token_hex(4).upper()  # 8-char uppercase hex code
+        now = int(time.time())
+        rec = {
+            "code": code,
+            "household_id": str(household_id).strip(),
+            "owner": str(owner or "").strip(),
+            "created_at": now,
+            "expires_at": now + max(60, int(ttl_seconds)),
+        }
+        self.save_otp(f"tglink:{code}", rec)
+        return rec
+
+    def consume_telegram_link_code(self, code: str) -> dict[str, Any] | None:
+        clean = (code or "").strip().upper()
+        if not clean:
+            return None
+        key = f"tglink:{clean}"
+        rec = self.get_otp(key)
+        if not rec:
+            return None
+        self.delete_otp(key)
+        if int(rec.get("expires_at", 0)) < int(time.time()):
+            return None
+        return rec
 
     # ------------------------------------------------------------------
     # Period Locks

@@ -184,35 +184,18 @@ async def _synthesize_local_dev_fallback(text: str) -> bytes:
     return b"".join(audio_buffers)
 
 
-@router.get("")
-async def google_vietnamese_tts(
-    text: str = Query(..., min_length=1, max_length=1000),
-    _session: dict[str, Any] = Depends(require_session),
-) -> Response:
-    """
-    Authenticated Vietnamese TTS endpoint:
-    - Uses official Google Cloud Text-to-Speech API (vi-VN-Neural2-A) via API key or Cloud Run ADC
-    - Caches synthesized MP3 audio in bounded LRU cache (200 items)
-    - Falls back cleanly in local development when Cloud TTS credentials are absent
-    """
+async def synthesize_vietnamese_tts_bytes(text: str) -> tuple[bytes, str, bool]:
+    """Synthesize Vietnamese MP3 audio bytes with LRU cache (reused by HTTP endpoint and Telegram Bot)."""
     cleaned = re.sub(r"\s+", " ", text).strip()[:500]
     if not cleaned:
-        return Response(content=b"", media_type="audio/mpeg")
+        return b"", "empty", False
 
     voice_name = (settings.google_tts_voice or "vi-VN-Neural2-A").strip()
     cache_key = hashlib.sha256(f"{voice_name}:{cleaned}".encode("utf-8")).hexdigest()
     cached = _cache_get(cache_key)
     if cached is not None:
         audio_bytes, provider = cached
-        return Response(
-            content=audio_bytes,
-            media_type="audio/mpeg",
-            headers={
-                "Cache-Control": "private, max-age=3600",
-                "X-TTS-Provider": provider,
-                "X-TTS-Cache": "HIT",
-            },
-        )
+        return audio_bytes, provider, True
 
     audio_bytes = await _synthesize_google_cloud_tts(cleaned)
     provider = "google-cloud-tts"
@@ -226,6 +209,23 @@ async def google_vietnamese_tts(
 
     if audio_bytes:
         _cache_put(cache_key, audio_bytes, provider)
+    return audio_bytes, provider, False
+
+
+@router.get("")
+async def google_vietnamese_tts(
+    text: str = Query(..., min_length=1, max_length=1000),
+    _session: dict[str, Any] = Depends(require_session),
+) -> Response:
+    """
+    Authenticated Vietnamese TTS endpoint:
+    - Uses official Google Cloud Text-to-Speech API (vi-VN-Neural2-A) via API key or Cloud Run ADC
+    - Caches synthesized MP3 audio in bounded LRU cache (200 items)
+    - Falls back cleanly in local development when Cloud TTS credentials are absent
+    """
+    audio_bytes, provider, cache_hit = await synthesize_vietnamese_tts_bytes(text)
+    if not audio_bytes and provider == "empty":
+        return Response(content=b"", media_type="audio/mpeg")
 
     return Response(
         content=audio_bytes,
@@ -233,6 +233,6 @@ async def google_vietnamese_tts(
         headers={
             "Cache-Control": "private, max-age=3600",
             "X-TTS-Provider": provider,
-            "X-TTS-Cache": "MISS",
+            "X-TTS-Cache": "HIT" if cache_hit else "MISS",
         },
     )

@@ -271,5 +271,27 @@ export const api = {
       body: JSON.stringify({ message, month }),
     }),
 
+  getTelegramStatus: () =>
+    requestJson<import('../types/contract').TelegramStatus>('/api/telegram/status'),
+
+  createTelegramLinkCode: () =>
+    requestJson<import('../types/contract').TelegramLinkCodeResponse>('/api/telegram/link-code', {
+      method: 'POST',
+    }),
+
+  unlinkTelegram: () =>
+    requestJson<{ status: string; unlinked: boolean; message: string }>('/api/telegram/unlink', {
+      method: 'POST',
+    }),
+
+  toggleTelegramDailySummary: (enabled: boolean) =>
+    requestJson<{ status: string; daily_summary_enabled: boolean; daily_summary_hour: number }>(
+      '/api/telegram/daily-summary',
+      {
+        method: 'POST',
+        body: JSON.stringify({ enabled }),
+      }
+    ),
+
   getHouseholdBackupUrl: () => '/api/household/backup',
 };

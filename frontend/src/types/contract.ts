@@ -238,3 +238,24 @@ export interface SettingsStatus {
     plan?: string;
   };
 }
+
+export interface TelegramStatus {
+  configured: boolean;
+  running: boolean;
+  bot_username: string;
+  bot_url: string;
+  linked: boolean;
+  telegram_username: string;
+  telegram_first_name: string;
+  daily_summary_enabled: boolean;
+  daily_summary_hour: number;
+  linked_at: string | null;
+}
+
+export interface TelegramLinkCodeResponse {
+  code: string;
+  bot_username: string;
+  deep_link: string;
+  command: string;
+  expires_in_seconds: number;
+}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,9 +19,21 @@ from backend.app.routers import (
     jobs,
     report,
     settings as settings_router,
+    telegram,
     transactions,
     tts,
 )
+from backend.app.services.telegram_bot import telegram_bot_service
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await telegram_bot_service.start()
+    try:
+        yield
+    finally:
+        await telegram_bot_service.stop()
+
 
 app = FastAPI(
     title="Keiki — Trợ lý AI Kế toán Đa nền tảng cho Doanh nghiệp SME & Hộ Kinh Doanh",
@@ -28,6 +41,7 @@ app = FastAPI(
     docs_url=None,
     redoc_url=None,
     openapi_url=None if settings.is_cloud_run else "/openapi.json",
+    lifespan=lifespan,
 )
 
 app.add_middleware(SecurityShieldMiddleware)
@@ -54,6 +68,7 @@ app.include_router(report.router)
 app.include_router(export.router)
 app.include_router(tts.router)
 app.include_router(agent_chat.router)
+app.include_router(telegram.router)
 
 
 @app.get("/api/health")
@@ -62,6 +77,9 @@ async def health_check() -> dict[str, object]:
         "status": "ok",
         "service": "keiki",
         "gemini_configured": bool(settings.gemini_api_key),
+        "telegram_configured": telegram_bot_service.is_configured,
+        "telegram_bot_running": telegram_bot_service.is_running,
+        "telegram_bot_username": telegram_bot_service.bot_username if telegram_bot_service.is_configured else "",
         "model": settings.gemini_model,
         "security_shield": "active",
     }

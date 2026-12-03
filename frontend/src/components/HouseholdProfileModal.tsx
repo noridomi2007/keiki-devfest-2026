@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -12,7 +13,12 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { AppIcon } from '@/components/AppIcon';
 import { api } from '../api/endpoints';
-import type { QuotaSummary, SettingsStatus } from '../types/contract';
+import type {
+  QuotaSummary,
+  SettingsStatus,
+  TelegramLinkCodeResponse,
+  TelegramStatus,
+} from '../types/contract';
 
 interface HouseholdProfileModalProps {
   open: boolean;
@@ -49,6 +55,12 @@ export function HouseholdProfileModal({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [tgStatus, setTgStatus] = useState<TelegramStatus | null>(null);
+  const [tgLinkCode, setTgLinkCode] = useState<TelegramLinkCodeResponse | null>(null);
+  const [tgQrUrl, setTgQrUrl] = useState<string>('');
+  const [tgBusy, setTgBusy] = useState(false);
+  const [tgCopied, setTgCopied] = useState(false);
+
   useEffect(() => {
     if (open && household) {
       setName(household.name || '');
@@ -65,8 +77,116 @@ export function HouseholdProfileModal({
       );
       setStatusMsg(null);
       setErrorMsg(null);
+      setTgLinkCode(null);
+      setTgQrUrl('');
+      api
+        .getTelegramStatus()
+        .then(setTgStatus)
+        .catch(() => setTgStatus(null));
     }
   }, [open, household]);
+
+  useEffect(() => {
+    let active = true;
+    if (!tgLinkCode?.deep_link) {
+      setTgQrUrl('');
+      return;
+    }
+    QRCode.toDataURL(tgLinkCode.deep_link, {
+      width: 200,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#111625', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (active) setTgQrUrl(url);
+      })
+      .catch(() => {
+        if (active) setTgQrUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [tgLinkCode?.deep_link]);
+
+  const handleCreateTelegramCode = async () => {
+    setTgBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.createTelegramLinkCode();
+      setTgLinkCode(res);
+    } catch (err) {
+      setErrorMsg((err as Error).message || 'Không thể tạo mã kết nối Telegram.');
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const handleRefreshTelegramStatus = async () => {
+    setTgBusy(true);
+    try {
+      const st = await api.getTelegramStatus();
+      setTgStatus(st);
+      if (st.linked) {
+        setTgLinkCode(null);
+        setStatusMsg('Đã kết nối Telegram Bot thành công!');
+      }
+    } catch {
+      // ignore
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const handleToggleTelegramSummary = async () => {
+    if (!tgStatus) return;
+    setTgBusy(true);
+    try {
+      const res = await api.toggleTelegramDailySummary(!tgStatus.daily_summary_enabled);
+      setTgStatus({ ...tgStatus, daily_summary_enabled: res.daily_summary_enabled });
+    } catch (err) {
+      setErrorMsg((err as Error).message || 'Không thể cập nhật cài đặt thông báo Telegram.');
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const handleUnlinkTelegram = async () => {
+    setTgBusy(true);
+    setErrorMsg(null);
+    try {
+      await api.unlinkTelegram();
+      const st = await api.getTelegramStatus();
+      setTgStatus(st);
+      setTgLinkCode(null);
+      setStatusMsg('Đã ngắt liên kết Telegram Bot khỏi hộ kinh doanh.');
+    } catch (err) {
+      setErrorMsg((err as Error).message || 'Không thể ngắt liên kết Telegram.');
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const handleCopyTgCommand = async (cmd: string) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(cmd);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = cmd;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setTgCopied(true);
+      setTimeout(() => setTgCopied(false), 2200);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -304,6 +424,156 @@ export function HouseholdProfileModal({
             </div>
           </>
         )}
+
+        <Separator />
+        <div className="space-y-3 rounded-xl border border-[#0088cc]/25 bg-muted/45 p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
+              <AppIcon name="send" className="text-sm text-[#0088cc]" />
+              Kết nối Telegram Bot (@{tgStatus?.bot_username || 'keiki_assistant_bot'})
+            </span>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                tgStatus?.linked
+                  ? 'bg-emerald-500/15 text-[#0B6E54] dark:text-emerald-300'
+                  : 'bg-slate-500/15 text-muted-foreground'
+              }`}
+            >
+              {tgStatus?.linked ? 'Đã kết nối' : 'Chưa kết nối'}
+            </span>
+          </div>
+
+          {tgStatus && !tgStatus.configured ? (
+            <p className="text-muted-foreground">
+              Máy chủ chưa cấu hình <code>TELEGRAM_BOT_TOKEN</code> trong <code>backend/.env</code>.
+            </p>
+          ) : tgStatus?.linked ? (
+            <div className="space-y-2.5">
+              <p className="leading-relaxed text-muted-foreground">
+                Đang đồng bộ trực tiếp với Telegram{' '}
+                <strong className="text-foreground">
+                  {tgStatus.telegram_first_name || 'Chủ hộ'}
+                  {tgStatus.telegram_username ? ` (@${tgStatus.telegram_username})` : ''}
+                </strong>
+                . Gửi ảnh hóa đơn, VietQR hoặc ghi âm vào bot để ghi sổ ngay!
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={tgStatus.bot_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0088cc] px-3 text-xs font-bold text-white hover:bg-[#0077b5]"
+                >
+                  <AppIcon name="open_in_new" className="text-sm" />
+                  Mở Telegram Bot
+                </a>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={tgBusy}
+                  onClick={handleToggleTelegramSummary}
+                  className="h-8 text-xs"
+                >
+                  <AppIcon name="notification_important" className="text-sm" />
+                  Tổng kết {tgStatus.daily_summary_hour}:00:{' '}
+                  {tgStatus.daily_summary_enabled ? 'BẬT' : 'TẮT'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={tgBusy}
+                  onClick={handleUnlinkTelegram}
+                  className="h-8 border-red-200 text-xs text-[#B91C1C] hover:bg-red-50 dark:border-red-900 dark:text-red-300"
+                >
+                  Ngắt kết nối
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <p className="leading-relaxed text-muted-foreground">
+                Gửi ảnh hóa đơn, VietQR, tin nhắn thoại và nhận báo cáo Excel TT 152 ngay trên Telegram — đồng bộ trực tiếp vào sổ của bạn.
+              </p>
+
+              {tgLinkCode ? (
+                <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 sm:flex-row sm:items-center">
+                  {tgQrUrl && (
+                    <img
+                      src={tgQrUrl}
+                      alt="QR kết nối Telegram Bot Keiki"
+                      className="mx-auto h-28 w-28 shrink-0 rounded-lg border border-border bg-white p-1"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="text-[11px] text-muted-foreground">
+                      Mã kết nối đã tạo (hiệu lực 10 phút) — copy lệnh gửi cho bot hoặc bấm mở Telegram:
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <code className="flex-1 rounded-lg bg-muted px-2.5 py-1.5 font-mono text-xs font-bold text-[#2E2396] dark:text-indigo-300">
+                        {tgLinkCode.command}
+                      </code>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleCopyTgCommand(tgLinkCode.command)}
+                        className="h-8 shrink-0 px-2.5 text-xs font-bold"
+                      >
+                        <AppIcon name={tgCopied ? 'check' : 'content_copy'} className="text-sm" />
+                        {tgCopied ? 'Đã copy!' : 'Copy mã'}
+                      </Button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={tgLinkCode.deep_link}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0088cc] px-3 text-xs font-bold text-white shadow-xs hover:bg-[#0077b5]"
+                      >
+                        <AppIcon name="open_in_new" className="text-sm" />
+                        Mở Telegram &amp; Liên kết ngay
+                      </a>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={tgBusy}
+                        onClick={handleCreateTelegramCode}
+                        className="h-8 text-xs"
+                      >
+                        Tạo mã mới
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={tgBusy}
+                        onClick={handleRefreshTelegramStatus}
+                        className="h-8 text-xs"
+                      >
+                        <AppIcon name="replay" className="text-sm" />
+                        Kiểm tra
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={tgBusy}
+                  onClick={handleCreateTelegramCode}
+                  className="h-9 bg-[#0088cc] text-xs font-bold text-white hover:bg-[#0077b5]"
+                >
+                  <AppIcon name="send" className="text-sm" />
+                  {tgBusy ? 'Đang tạo mã...' : 'Tạo mã kết nối Telegram'}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
 
         {isPasswordAccount && (
           <>

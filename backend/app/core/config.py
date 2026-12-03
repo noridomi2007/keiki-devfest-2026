@@ -105,6 +105,17 @@ class AppConfig(BaseModel):
     otp_webhook_url: str = os.environ.get("OTP_WEBHOOK_URL", "").strip()
     otp_webhook_token: str = os.environ.get("OTP_WEBHOOK_TOKEN", "").strip()
     require_register_otp: bool = os.environ.get("REQUIRE_REGISTER_OTP", "false").lower() == "true"
+    telegram_bot_token: str = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    telegram_bot_username: str = os.environ.get("TELEGRAM_BOT_USERNAME", "keiki_assistant_bot").strip().lstrip("@")
+    telegram_webhook_secret: str = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    telegram_daily_summary_hour: int = int(os.environ.get("TELEGRAM_DAILY_SUMMARY_HOUR", "21"))
+    telegram_enable_polling: bool = os.environ.get(
+        "TELEGRAM_ENABLE_POLLING",
+        "false" if (
+            os.environ.get("K_SERVICE", "").strip()
+            or os.environ.get("PYTEST_CURRENT_TEST", "").strip()
+        ) else "true",
+    ).lower() == "true"
     allowed_origins: list[str] = [
         o.strip()
         for o in os.environ.get(
