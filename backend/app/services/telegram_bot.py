@@ -22,6 +22,7 @@ from backend.app.repositories.memory import MemoryRepo, repo as default_repo
 from backend.app.routers.agent_chat import run_agent_chat_for_household
 from backend.app.routers.tts import synthesize_vietnamese_tts_bytes
 from backend.app.services.exporter import generate_export_zip, generate_tt152_excel
+from backend.app.services.realtime import realtime_hub
 from backend.app.services.report import build_report
 from backend.app.services.storage import storage_service
 
@@ -839,6 +840,7 @@ class TelegramBotService:
         if cmd == "/unlink":
             self.repo.delete_telegram_link(chat_id)
             self._pending_edits.pop(chat_id, None)
+            realtime_hub.publish(hid, "telegram_link_changed", {"source": "telegram", "linked": False})
             await self.send_message(
                 chat_id,
                 "🔓 Đã ngắt liên kết Telegram khỏi sổ hộ kinh doanh. Dữ liệu sổ sách của bạn vẫn được giữ nguyên trên hệ thống.\nDùng /link <code>MÃ</code> hoặc /newshop để kết nối lại bất cứ lúc nào.",
@@ -979,6 +981,11 @@ class TelegramBotService:
         hh = self.repo.get_household(hid) or {}
         shop_name = hh.get("name") or "Hộ kinh doanh cá thể"
         owner = hh.get("owner") or rec.get("owner") or user_name
+        realtime_hub.publish(
+            hid,
+            "telegram_link_changed",
+            {"source": "telegram", "linked": True, "telegram_username": username, "telegram_first_name": user_name},
+        )
 
         await self.send_message(
             chat_id,
@@ -1183,6 +1190,18 @@ class TelegramBotService:
                     ]
                     saved_tx = Transaction.model_validate(tx_dict)
                     self.repo.save_transaction(saved_tx)
+                    realtime_hub.publish(
+                        hid,
+                        "transaction_created",
+                        {
+                            "source": "telegram",
+                            "transaction_id": saved_tx.id,
+                            "counterparty": saved_tx.counterparty or "Giao dịch mới",
+                            "amount_vnd": saved_tx.amount_vnd,
+                            "tx_type": saved_tx.type,
+                            "status": saved_tx.status,
+                        },
+                    )
         except Exception as exc:
             logger.exception("Telegram process_document failed: %s", exc)
             error_msg = "Lỗi nội bộ khi phân tích chứng từ. Bạn vui lòng thử lại sau nhé."
@@ -1238,6 +1257,7 @@ class TelegramBotService:
 
         reply_lines = [f"🤖 <b>Trợ lý Keiki AI</b>\n\n{_esc(res.reply)}"]
         if res.data_updated:
+            realtime_hub.publish(hid, "transaction_updated", {"source": "telegram", "action": "copilot"})
             reply_lines.append("\n✅ <i>Dữ liệu sổ kế toán đã được cập nhật tự động.</i>")
         await self.send_message(chat_id, "\n".join(reply_lines))
 
@@ -1369,6 +1389,18 @@ class TelegramBotService:
                     }
                 )
                 self.repo.save_transaction(updated)
+                realtime_hub.publish(
+                    hid,
+                    "transaction_updated",
+                    {
+                        "source": "telegram",
+                        "action": "confirmed",
+                        "transaction_id": updated.id,
+                        "counterparty": updated.counterparty or "Giao dịch",
+                        "amount_vnd": updated.amount_vnd,
+                        "status": updated.status,
+                    },
+                )
                 await self.answer_callback_query(cq_id, "✅ Đã duyệt ghi vào sổ chính!")
                 if message_id:
                     await self.edit_message_text(
@@ -1444,6 +1476,18 @@ class TelegramBotService:
                     }
                 )
                 self.repo.save_transaction(rejected_dup)
+                realtime_hub.publish(
+                    hid,
+                    "transaction_updated",
+                    {
+                        "source": "telegram",
+                        "action": "merged",
+                        "transaction_id": updated_orig.id,
+                        "counterparty": updated_orig.counterparty or "Giao dịch",
+                        "amount_vnd": updated_orig.amount_vnd,
+                        "status": updated_orig.status,
+                    },
+                )
 
                 await self.answer_callback_query(cq_id, "🔗 Đã gộp 2 chứng từ làm một!")
                 if message_id:
@@ -1486,6 +1530,18 @@ class TelegramBotService:
                     }
                 )
                 self.repo.save_transaction(rejected)
+                realtime_hub.publish(
+                    hid,
+                    "transaction_updated",
+                    {
+                        "source": "telegram",
+                        "action": "rejected",
+                        "transaction_id": rejected.id,
+                        "counterparty": rejected.counterparty or "Giao dịch",
+                        "amount_vnd": rejected.amount_vnd,
+                        "status": rejected.status,
+                    },
+                )
                 await self.answer_callback_query(cq_id, "🗑️ Đã bỏ qua / xóa mềm bút toán.")
                 if message_id:
                     await self.edit_message_text(
@@ -1546,6 +1602,18 @@ class TelegramBotService:
             }
         )
         self.repo.save_transaction(updated)
+        realtime_hub.publish(
+            hid,
+            "transaction_updated",
+            {
+                "source": "telegram",
+                "action": "edited",
+                "transaction_id": updated.id,
+                "counterparty": updated.counterparty or "Giao dịch",
+                "amount_vnd": updated.amount_vnd,
+                "status": updated.status,
+            },
+        )
         await self.send_message(
             chat_id,
             (

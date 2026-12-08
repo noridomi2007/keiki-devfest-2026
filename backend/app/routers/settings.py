@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
+from agent.client import resolve_gemini_api_keys
 from backend.app.core.config import settings
 from backend.app.core.errors import ApiError
 from backend.app.core.security import (
@@ -47,7 +48,7 @@ def _get_lan_urls(port: int = 8080) -> list[str]:
 @router.get("/status")
 async def get_settings_status(request: Request) -> dict[str, object]:
     session = get_optional_session(request)
-    active_key = bool(settings.gemini_api_key or os.environ.get("GEMINI_API_KEY", "").strip())
+    active_key = bool(resolve_gemini_api_keys(settings.gemini_api_key))
     hid = str(session.get("hid", "")) if session else ""
     return {
         "authenticated": bool(session),

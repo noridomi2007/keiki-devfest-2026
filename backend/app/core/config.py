@@ -55,7 +55,7 @@ class AppConfig(BaseModel):
     gcp_project: str = os.environ.get("GCP_PROJECT", "").strip()
     gcs_bucket: str = os.environ.get("GCS_BUCKET", "").strip()
     gemini_api_key: str = os.environ.get("GEMINI_API_KEY", "").strip()
-    gemini_model: str = os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite").strip()
+    gemini_model: str = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
     google_client_id: str = os.environ.get(
         "GOOGLE_CLIENT_ID",
         "407438910099-fbr88s4baevcju84kqumkt9mkks9v60h.apps.googleusercontent.com",

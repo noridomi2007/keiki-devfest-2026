@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 from fastapi import APIRouter, Depends
 
-from agent.client import create_gemini_client, resolve_gemini_api_key, resolve_gemini_model
+from agent.client import generate_content_with_failover, resolve_gemini_api_keys
 from agent.normalize import normalize_text
 from agent.schemas import AuditLogEntry
 from backend.app.core.config import settings
@@ -387,12 +387,10 @@ async def run_agent_chat_for_household(
 
     # Synthesize natural Vietnamese answer grounded strictly in Python tool outputs
     reply = ""
-    api_key = resolve_gemini_api_key(settings.gemini_api_key)
-    if api_key:
+    if resolve_gemini_api_keys(settings.gemini_api_key):
         try:
             from google.genai import types
 
-            client = create_gemini_client(api_key)
             sys_inst = (
                 "Bạn là Keiki AI Agent — Trợ lý kế toán thông minh cho hộ kinh doanh và SME Việt Nam. "
                 "Hãy trả lời câu hỏi của chủ hộ bằng tiếng Việt súc tích, thân thiện, CHỈ dựa trên dữ liệu công cụ Python được cung cấp "
@@ -402,14 +400,14 @@ async def run_agent_chat_for_household(
                 f"<user_question>{clean_msg}</user_question>\n\n"
                 f"<tool_outputs>{json.dumps(tool_outputs, ensure_ascii=False)}</tool_outputs>"
             )
-            resp = await asyncio.to_thread(
-                client.models.generate_content,
-                model=resolve_gemini_model(settings.gemini_model),
+            resp, _model_used, _key_slot = await generate_content_with_failover(
                 contents=[prompt],
                 config=types.GenerateContentConfig(
                     system_instruction=sys_inst,
                     temperature=0.1,
                 ),
+                explicit_key=settings.gemini_api_key,
+                explicit_model=settings.gemini_model,
             )
             if resp.text and resp.text.strip():
                 reply = resp.text.strip()

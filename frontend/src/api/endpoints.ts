@@ -121,7 +121,7 @@ export const api = {
       }
     ),
 
-  updateApiKey: (gemini_api_key: string, gemini_model = 'gemini-3.1-flash-lite') =>
+  updateApiKey: (gemini_api_key: string, gemini_model = 'gemini-3.5-flash-lite') =>
     requestJson<{ status: string; gemini_configured: boolean; message: string }>(
       '/api/settings/apikey',
       {
