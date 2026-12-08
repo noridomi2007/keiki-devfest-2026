@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from agent.client import resolve_gemini_api_keys
 from backend.app.core.config import settings
 from backend.app.core.errors import ApiError, api_error_handler, unhandled_exception_handler
 from backend.app.core.security import SecurityShieldMiddleware
@@ -73,10 +74,12 @@ app.include_router(telegram.router)
 
 @app.get("/api/health")
 async def health_check() -> dict[str, object]:
+    active_keys = resolve_gemini_api_keys(settings.gemini_api_key)
     return {
         "status": "ok",
         "service": "keiki",
-        "gemini_configured": bool(settings.gemini_api_key),
+        "gemini_configured": bool(active_keys),
+        "gemini_keys_count": len(active_keys),
         "telegram_configured": telegram_bot_service.is_configured,
         "telegram_bot_running": telegram_bot_service.is_running,
         "telegram_bot_username": telegram_bot_service.bot_username if telegram_bot_service.is_configured else "",
