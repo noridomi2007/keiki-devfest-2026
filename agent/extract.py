@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 from pathlib import Path
 from agent.schemas import (
     AgentSettings,
@@ -10,6 +11,7 @@ from agent.schemas import (
     ExtractionResult,
 )
 
+logger = logging.getLogger(__name__)
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 
@@ -28,7 +30,7 @@ async def extract_from_image(doc: DocumentRef, settings: AgentSettings) -> Extra
         if cache_path.exists():
             return ExtractionResult.model_validate_json(cache_path.read_text(encoding="utf-8"))
 
-    from agent.client import create_gemini_client, resolve_gemini_api_key, resolve_gemini_model
+    from agent.client import build_candidate_models, create_gemini_client, resolve_gemini_api_key
 
     api_key = resolve_gemini_api_key(settings.gemini_api_key)
     if not api_key:
@@ -40,8 +42,8 @@ async def extract_from_image(doc: DocumentRef, settings: AgentSettings) -> Extra
 
     prompt_text = _load_prompt("extract_receipt.vi.md")
     client = create_gemini_client(api_key)
-    primary_model = resolve_gemini_model(settings.gemini_model)
-    candidate_models = list(dict.fromkeys([primary_model, "gemini-2.5-flash", "gemini-2.0-flash"]))
+    candidate_models = build_candidate_models(settings.gemini_model)
+    attempt_errors: list[str] = []
     for attempt, model_name in enumerate(candidate_models):
         try:
             resp = await asyncio.to_thread(
@@ -69,14 +71,17 @@ async def extract_from_image(doc: DocumentRef, settings: AgentSettings) -> Extra
                 cache_path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
             return result
         except Exception as exc:
+            raw_err = str(exc)
+            attempt_errors.append(f"{model_name}: {raw_err}")
+            logger.warning("Gemini Vision attempt failed (%s): %s", model_name, raw_err[:240])
             if attempt == len(candidate_models) - 1:
-                raw_err = str(exc)
-                if "429" in raw_err or "RESOURCE_EXHAUSTED" in raw_err:
-                    friendly = "Hệ thống Google Gemini API đang vượt hạn mức gọi (429). Vui lòng thử lại sau ít giây."
-                elif "403" in raw_err or "PERMISSION_DENIED" in raw_err or "API_KEY" in raw_err:
+                combined = " | ".join(attempt_errors)
+                if "403" in combined or "PERMISSION_DENIED" in combined or "API_KEY_INVALID" in combined:
                     friendly = "Khóa Google Gemini API chưa hợp lệ hoặc chưa được cấp quyền (403)."
-                elif "503" in raw_err or "504" in raw_err or "Timeout" in raw_err:
-                    friendly = "Máy chủ Google Gemini Vision đang bận. Vui lòng thử lại sau ít giây."
+                elif "429" in combined or "RESOURCE_EXHAUSTED" in combined:
+                    friendly = "Hệ thống Google Gemini API đang vượt hạn mức gọi (429). Vui lòng thử lại sau ít giây."
+                elif "503" in combined or "504" in combined or "UNAVAILABLE" in combined or "Timeout" in combined:
+                    friendly = "Máy chủ Google Gemini Vision đang quá tải tạm thời (503). Vui lòng thử lại sau ít giây."
                 else:
                     friendly = "Không thể đọc chứng từ tự động qua Google Gemini Vision. Vui lòng kiểm tra độ rõ của ảnh hoặc thử lại."
                 raise RuntimeError(friendly) from exc

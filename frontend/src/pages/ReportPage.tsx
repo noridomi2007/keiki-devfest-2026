@@ -61,8 +61,16 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
   useEffect(() => {
     let mounted = true;
     void loadReport(month, () => mounted);
+    const onRealtimeSync = (e: Event) => {
+      const detail = (e as CustomEvent<{ type?: string }>).detail;
+      if (detail?.type === 'transaction_created' || detail?.type === 'transaction_updated') {
+        void loadReport(month, () => mounted);
+      }
+    };
+    window.addEventListener('keiki:realtime-sync', onRealtimeSync);
     return () => {
       mounted = false;
+      window.removeEventListener('keiki:realtime-sync', onRealtimeSync);
     };
   }, [month]);
 

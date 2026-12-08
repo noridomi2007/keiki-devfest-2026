@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from typing import Any
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
 
 from backend.app.core.security import require_session
 from backend.app.models import HouseholdProfileUpdateRequest
 from backend.app.repositories import repo
+from backend.app.services.realtime import realtime_hub
 
 router = APIRouter(
     prefix="/api/household",
@@ -62,3 +64,21 @@ async def export_household_backup(
         "transactions": all_txs,
         "locked_periods": locks,
     }
+
+
+@router.get("/events")
+async def stream_household_events(
+    request: Request,
+    session: dict[str, Any] = Depends(require_session),
+) -> StreamingResponse:
+    """Real-time SSE stream pushing Telegram Bot & cross-device updates to the open Web UI."""
+    hid = str(session.get("hid", ""))
+    return StreamingResponse(
+        realtime_hub.stream(hid, request=request),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

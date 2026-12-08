@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 from fastapi import APIRouter, Depends
 
-from agent.client import create_gemini_client, resolve_gemini_api_key, resolve_gemini_model
+from agent.client import build_candidate_models, create_gemini_client, resolve_gemini_api_key
 from agent.normalize import normalize_text
 from agent.schemas import AuditLogEntry
 from backend.app.core.config import settings
@@ -402,17 +402,22 @@ async def run_agent_chat_for_household(
                 f"<user_question>{clean_msg}</user_question>\n\n"
                 f"<tool_outputs>{json.dumps(tool_outputs, ensure_ascii=False)}</tool_outputs>"
             )
-            resp = await asyncio.to_thread(
-                client.models.generate_content,
-                model=resolve_gemini_model(settings.gemini_model),
-                contents=[prompt],
-                config=types.GenerateContentConfig(
-                    system_instruction=sys_inst,
-                    temperature=0.1,
-                ),
-            )
-            if resp.text and resp.text.strip():
-                reply = resp.text.strip()
+            for cand_model in build_candidate_models(settings.gemini_model):
+                try:
+                    resp = await asyncio.to_thread(
+                        client.models.generate_content,
+                        model=cand_model,
+                        contents=[prompt],
+                        config=types.GenerateContentConfig(
+                            system_instruction=sys_inst,
+                            temperature=0.1,
+                        ),
+                    )
+                    if resp.text and resp.text.strip():
+                        reply = resp.text.strip()
+                        break
+                except Exception:
+                    continue
         except Exception:
             reply = ""
 

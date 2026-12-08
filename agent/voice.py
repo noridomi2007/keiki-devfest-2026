@@ -152,10 +152,10 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
 async def extract_from_voice(doc: DocumentRef, settings: AgentSettings) -> ExtractionResult:
     """Process Vietnamese audio recording or spoken text command via Google Gemini Multimodal API."""
     from datetime import date
-    from agent.client import create_gemini_client, resolve_gemini_api_key, resolve_gemini_model
+    from agent.client import build_candidate_models, create_gemini_client, resolve_gemini_api_key
 
     api_key = resolve_gemini_api_key(settings.gemini_api_key)
-    model_name = resolve_gemini_model(settings.gemini_model)
+    candidate_models = build_candidate_models(settings.gemini_model)
     today_iso = settings.reference_date or date.today().isoformat()
     prompt_path = PROMPTS_DIR / "extract_voice.vi.md"
     base_prompt = (
@@ -168,32 +168,33 @@ async def extract_from_voice(doc: DocumentRef, settings: AgentSettings) -> Extra
     if doc.preset_hint and doc.preset_hint.startswith("voice:"):
         spoken_text = doc.preset_hint.split("voice:", 1)[1].strip()
         if api_key and spoken_text:
-            try:
-                from google.genai import types
+            from google.genai import types
 
-                client = create_gemini_client(api_key)
-                resp = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=[
-                        f"{prompt_with_date}\n\nCâu nói của người dùng (gán nguyên văn vào transcript):\n\"{spoken_text}\""
-                    ],
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=ExtractionResult,
-                        temperature=0.0,
-                    ),
-                )
-                parsed = (
-                    resp.parsed
-                    if isinstance(resp.parsed, ExtractionResult)
-                    else ExtractionResult.model_validate(json.loads(resp.text))
-                )
-                if not parsed.transcript:
-                    parsed = parsed.model_copy(update={"transcript": spoken_text})
-                return parsed
-            except Exception:
-                pass
+            client = create_gemini_client(api_key)
+            for model_name in candidate_models:
+                try:
+                    resp = await asyncio.to_thread(
+                        client.models.generate_content,
+                        model=model_name,
+                        contents=[
+                            f"{prompt_with_date}\n\nCâu nói của người dùng (gán nguyên văn vào transcript):\n\"{spoken_text}\""
+                        ],
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            response_schema=ExtractionResult,
+                            temperature=0.0,
+                        ),
+                    )
+                    parsed = (
+                        resp.parsed
+                        if isinstance(resp.parsed, ExtractionResult)
+                        else ExtractionResult.model_validate(json.loads(resp.text))
+                    )
+                    if not parsed.transcript:
+                        parsed = parsed.model_copy(update={"transcript": spoken_text})
+                    return parsed
+                except Exception:
+                    continue
         return _parse_vietnamese_transcript(spoken_text, reference_date=today_iso)
 
     if len(doc.data) > 128:
@@ -204,23 +205,32 @@ async def extract_from_voice(doc: DocumentRef, settings: AgentSettings) -> Extra
         from google.genai import types
 
         client = create_gemini_client(api_key)
-        resp = await asyncio.to_thread(
-            client.models.generate_content,
-            model=model_name,
-            contents=[
-                types.Part.from_bytes(data=doc.data, mime_type=doc.mime_type or "audio/webm"),
-                prompt_with_date,
-            ],
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=ExtractionResult,
-                temperature=0.0,
-            ),
-        )
-        return (
-            resp.parsed
-            if isinstance(resp.parsed, ExtractionResult)
-            else ExtractionResult.model_validate(json.loads(resp.text))
-        )
+        last_exc: Exception | None = None
+        for model_name in candidate_models:
+            try:
+                resp = await asyncio.to_thread(
+                    client.models.generate_content,
+                    model=model_name,
+                    contents=[
+                        types.Part.from_bytes(data=doc.data, mime_type=doc.mime_type or "audio/webm"),
+                        prompt_with_date,
+                    ],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=ExtractionResult,
+                        temperature=0.0,
+                    ),
+                )
+                return (
+                    resp.parsed
+                    if isinstance(resp.parsed, ExtractionResult)
+                    else ExtractionResult.model_validate(json.loads(resp.text))
+                )
+            except Exception as exc:
+                last_exc = exc
+                continue
+        raise RuntimeError(
+            "Không thể giải mã tệp âm thanh qua Google Gemini Audio lúc này. Vui lòng thử lại sau ít giây."
+        ) from last_exc
 
     raise ValueError("Không thể trích xuất dữ liệu âm thanh trống.")

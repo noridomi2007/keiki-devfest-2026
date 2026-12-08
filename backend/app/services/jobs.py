@@ -10,6 +10,7 @@ from agent.schemas import AgentContext, AgentSettings, DocumentRef, Transaction
 from backend.app.core.config import settings
 from backend.app.models import JobEventRecord, JobRecord
 from backend.app.repositories.memory import MemoryRepo, repo
+from backend.app.services.realtime import realtime_hub
 
 
 class JobRunner:
@@ -111,6 +112,18 @@ class JobRunner:
                     tx = Transaction.model_validate(tx_dict)
                     self.repo.save_transaction(tx)
                     job.transaction_id = tx_id
+                    realtime_hub.publish(
+                        household_id,
+                        "transaction_created",
+                        {
+                            "source": "web",
+                            "transaction_id": tx_id,
+                            "counterparty": tx.counterparty or "Giao dịch mới",
+                            "amount_vnd": tx.amount_vnd,
+                            "tx_type": tx.type,
+                            "status": tx.status,
+                        },
+                    )
 
                     save_ev = JobEventRecord(
                         job_id=job_id,

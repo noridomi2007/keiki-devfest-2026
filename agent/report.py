@@ -6,14 +6,14 @@ import hashlib
 import json
 from pathlib import Path
 
-from agent.client import create_gemini_client, resolve_gemini_api_key, resolve_gemini_model
+from agent.client import build_candidate_models, create_gemini_client, resolve_gemini_api_key, resolve_gemini_model
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 _SUMMARY_CACHE: OrderedDict[str, str] = OrderedDict()
 _MAX_SUMMARY_CACHE = 256
 
 
-async def summarize_report(numbers: dict, gemini_api_key: str | None = None, model: str = "gemini-3.1-flash-lite") -> str:
+async def summarize_report(numbers: dict, gemini_api_key: str | None = None, model: str = "gemini-3.5-flash-lite") -> str:
     """Generate a friendly 2-3 sentence Vietnamese business & loan-readiness insight using Google Gemini with bounded caching."""
     api_key = resolve_gemini_api_key(gemini_api_key)
     model_name = resolve_gemini_model(model)
@@ -25,27 +25,28 @@ async def summarize_report(numbers: dict, gemini_api_key: str | None = None, mod
             _SUMMARY_CACHE.move_to_end(cache_key)
             return cached
 
-        try:
-            prompt_path = PROMPTS_DIR / "report_summary.vi.md"
-            prompt_text = (
-                prompt_path.read_text(encoding="utf-8")
-                if prompt_path.exists()
-                else "Hãy tóm tắt báo cáo thu chi hộ kinh doanh bằng 2-3 câu tiếng Việt dễ hiểu."
-            )
-            client = create_gemini_client(api_key)
-            resp = await asyncio.to_thread(
-                client.models.generate_content,
-                model=model_name,
-                contents=[f"{prompt_text}\n\nDữ liệu thống kê:\n{serialized_numbers}"],
-            )
-            if resp.text and resp.text.strip():
-                summary = resp.text.strip()
-                _SUMMARY_CACHE[cache_key] = summary
-                if len(_SUMMARY_CACHE) > _MAX_SUMMARY_CACHE:
-                    _SUMMARY_CACHE.popitem(last=False)
-                return summary
-        except Exception:
-            pass
+        prompt_path = PROMPTS_DIR / "report_summary.vi.md"
+        prompt_text = (
+            prompt_path.read_text(encoding="utf-8")
+            if prompt_path.exists()
+            else "Hãy tóm tắt báo cáo thu chi hộ kinh doanh bằng 2-3 câu tiếng Việt dễ hiểu."
+        )
+        client = create_gemini_client(api_key)
+        for cand_model in build_candidate_models(model):
+            try:
+                resp = await asyncio.to_thread(
+                    client.models.generate_content,
+                    model=cand_model,
+                    contents=[f"{prompt_text}\n\nDữ liệu thống kê:\n{serialized_numbers}"],
+                )
+                if resp.text and resp.text.strip():
+                    summary = resp.text.strip()
+                    _SUMMARY_CACHE[cache_key] = summary
+                    if len(_SUMMARY_CACHE) > _MAX_SUMMARY_CACHE:
+                        _SUMMARY_CACHE.popitem(last=False)
+                    return summary
+            except Exception:
+                continue
 
     totals = numbers.get("totals", {})
     rev = f"{totals.get('revenue_vnd', 0):,}".replace(",", ".")

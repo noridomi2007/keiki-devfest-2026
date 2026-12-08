@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,7 +12,7 @@ import { AddPage } from './pages/AddPage';
 import { LedgerPage } from './pages/LedgerPage';
 import './styles/editorial.css';
 import type { SettingsStatus, Transaction } from './types/contract';
-import { getLocalMonthIso } from './utils/money';
+import { formatVnd, getLocalMonthIso } from './utils/money';
 import { stopSpeakingVietnamese } from './utils/speech';
 import { AppIcon } from '@/components/AppIcon';
 
@@ -152,6 +152,70 @@ export function App() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const bannerTimerRef = useRef<number | null>(null);
+  const syncDebounceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isLoggedIn || typeof window === 'undefined' || typeof EventSource === 'undefined') {
+      return;
+    }
+
+    const es = new EventSource('/api/household/events');
+    es.onmessage = (msg) => {
+      try {
+        const ev = JSON.parse(msg.data) as {
+          type?: string;
+          source?: string;
+          action?: string;
+          counterparty?: string;
+          amount_vnd?: number;
+          status?: string;
+          linked?: boolean;
+        };
+        if (!ev.type || ev.type === 'connected') return;
+
+        window.dispatchEvent(new CustomEvent('keiki:realtime-sync', { detail: ev }));
+
+        if (ev.type === 'transaction_created' || ev.type === 'transaction_updated') {
+          if (syncDebounceRef.current) window.clearTimeout(syncDebounceRef.current);
+          syncDebounceRef.current = window.setTimeout(() => {
+            void loadData();
+          }, 150);
+
+          if (ev.source === 'telegram') {
+            const cp = ev.counterparty || 'Giao dịch mới';
+            const amt = typeof ev.amount_vnd === 'number' ? ` (${formatVnd(ev.amount_vnd)})` : '';
+            const statusText =
+              ev.type === 'transaction_created'
+                ? ev.status === 'recorded'
+                  ? 'Đã ghi sổ'
+                  : 'Cần hỏi lại'
+                : 'Đã cập nhật';
+            setStatusBanner(`Telegram vừa đồng bộ: ${cp}${amt} — ${statusText}`);
+            if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+            bannerTimerRef.current = window.setTimeout(() => setStatusBanner(null), 5000);
+          }
+        } else if (ev.type === 'telegram_link_changed') {
+          setStatusBanner(
+            ev.linked
+              ? 'Đã liên kết Telegram Bot thành công — dữ liệu sẽ tự động đồng bộ!'
+              : 'Đã ngắt liên kết Telegram Bot khỏi hộ kinh doanh.'
+          );
+          if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+          bannerTimerRef.current = window.setTimeout(() => setStatusBanner(null), 4500);
+        }
+      } catch {
+        // ignore malformed SSE payloads
+      }
+    };
+
+    return () => {
+      es.close();
+      if (syncDebounceRef.current) window.clearTimeout(syncDebounceRef.current);
+      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+    };
+  }, [isLoggedIn, loadData]);
 
   const pendingCount = transactions.filter((t) => t.status === 'needs_review').length;
   const lanUrls = settingsStatus?.lan_urls || [];

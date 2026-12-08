@@ -87,6 +87,24 @@ export function HouseholdProfileModal({
   }, [open, household]);
 
   useEffect(() => {
+    if (!open) return;
+    const onRealtimeSync = (e: Event) => {
+      const detail = (e as CustomEvent<{ type?: string }>).detail;
+      if (detail?.type === 'telegram_link_changed') {
+        api
+          .getTelegramStatus()
+          .then((st) => {
+            setTgStatus(st);
+            if (st.linked) setTgLinkCode(null);
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener('keiki:realtime-sync', onRealtimeSync);
+    return () => window.removeEventListener('keiki:realtime-sync', onRealtimeSync);
+  }, [open]);
+
+  useEffect(() => {
     let active = true;
     if (!tgLinkCode?.deep_link) {
       setTgQrUrl('');

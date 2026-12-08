@@ -3,8 +3,16 @@ from __future__ import annotations
 import os
 from typing import Any
 
-DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+FALLBACK_GEMINI_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3.1-flash-lite",
+)
 _DEPRECATED_MODEL_ALIASES = {
+    "gemini-2.0-flash": DEFAULT_GEMINI_MODEL,
+    "models/gemini-2.0-flash": DEFAULT_GEMINI_MODEL,
     "gemini-2.5-flash": DEFAULT_GEMINI_MODEL,
     "models/gemini-2.5-flash": DEFAULT_GEMINI_MODEL,
     "gemini-2.5-flash-lite": DEFAULT_GEMINI_MODEL,
@@ -23,6 +31,12 @@ def resolve_gemini_model(explicit_model: str | None = None) -> str:
     """Resolve active Gemini model and upgrade deprecated/slow aliases automatically."""
     raw = (explicit_model or os.environ.get("GEMINI_MODEL", "") or DEFAULT_GEMINI_MODEL).strip()
     return _DEPRECATED_MODEL_ALIASES.get(raw, raw)
+
+
+def build_candidate_models(explicit_model: str | None = None) -> list[str]:
+    """Build ordered, deduplicated Gemini model fallback chain starting from the active model."""
+    primary = resolve_gemini_model(explicit_model)
+    return list(dict.fromkeys([primary, *FALLBACK_GEMINI_MODELS]))
 
 
 def create_gemini_client(api_key: str) -> Any:
