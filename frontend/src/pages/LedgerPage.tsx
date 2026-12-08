@@ -19,21 +19,31 @@ import { OdometerNumber } from '../components/OdometerNumber';
 import { Stamp } from '../components/Stamp';
 import { vi } from '../i18n/vi';
 import type { Item, PaymentMethodType, TaxGroupType, Transaction } from '../types/contract';
-import { formatDateVi, formatVnd, getLocalTodayIso } from '../utils/money';
+import { formatDateVi, formatVnd, getLocalMonthIso, getLocalTodayIso } from '../utils/money';
 import { AppIcon } from '@/components/AppIcon';
+
+const PAGE_SIZE = 50;
 
 interface LedgerPageProps {
   transactions: Transaction[];
+  month?: string;
+  onMonthChange?: (month: string) => void;
   onRefresh: () => void;
   onSelectReviewItem: () => void;
 }
 
 export function LedgerPage({
   transactions,
+  month: controlledMonth,
+  onMonthChange,
   onRefresh,
   onSelectReviewItem,
 }: LedgerPageProps) {
   const [filterType, setFilterType] = useState<'all' | 'revenue' | 'expense'>('all');
+  const [internalMonth, setInternalMonth] = useState(() => getLocalMonthIso());
+  const activeMonth = controlledMonth ?? internalMonth;
+  const [scopeAllMonths, setScopeAllMonths] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [brokenDocIds, setBrokenDocIds] = useState<Record<string, boolean>>({});
@@ -156,19 +166,11 @@ export function LedgerPage({
   const [manualPayment, setManualPayment] = useState<'cash' | 'transfer'>('cash');
 
   const sourceList = viewTrash ? trashedItems : transactions;
-  const filtered = sourceList.filter((t) => {
-    if (filterType !== 'all' && t.type !== filterType) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const cp = (t.counterparty || '').toLowerCase();
-      const tr = (t.transcript || '').toLowerCase();
-      const itemsStr = t.items.map((i) => i.name.toLowerCase()).join(' ');
-      if (!cp.includes(q) && !tr.includes(q) && !itemsStr.includes(q)) return false;
-    }
-    return true;
-  });
+  const hasAnyInActiveMonth = transactions.some((t) => t.date.startsWith(activeMonth));
+  const effectiveAllMonths = scopeAllMonths || (!hasAnyInActiveMonth && transactions.length > 0 && !controlledMonth);
 
-  const activeFiltered = transactions.filter((t) => {
+  const matchesFilters = (t: Transaction, ignoreMonth = false) => {
+    if (!ignoreMonth && !effectiveAllMonths && activeMonth && !t.date.startsWith(activeMonth)) return false;
     if (filterType !== 'all' && t.type !== filterType) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -178,7 +180,16 @@ export function LedgerPage({
       if (!cp.includes(q) && !tr.includes(q) && !itemsStr.includes(q)) return false;
     }
     return true;
-  });
+  };
+
+  const filtered = sourceList.filter((t) => matchesFilters(t, viewTrash));
+  const visibleItems = filtered.slice(0, visibleCount);
+  const activeFiltered = transactions.filter((t) => matchesFilters(t, false));
+  const periodLabel = effectiveAllMonths
+    ? 'tất cả kỳ'
+    : activeMonth.includes('-')
+      ? `T${activeMonth.split('-')[1]}/${activeMonth.split('-')[0]}`
+      : activeMonth;
 
   const totalRev = activeFiltered
     .filter((t) => t.type === 'revenue' && t.status === 'recorded')
@@ -232,14 +243,14 @@ export function LedgerPage({
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <Card className="card-interactive relative gap-1 overflow-hidden p-4">
           <div className="absolute top-0 right-0 left-0 h-[3px] bg-gradient-to-r from-[#0B6E54] to-emerald-400" />
-          <div className="text-xs font-semibold text-muted-foreground">Tổng Thu đã ghi sổ</div>
+          <div className="text-xs font-semibold text-muted-foreground">Tổng Thu đã ghi sổ ({periodLabel})</div>
           <div className="font-heading text-lg font-extrabold text-[#0B6E54] tabular-nums dark:text-emerald-400">
             <OdometerNumber value={`+${formatVnd(totalRev)}`} />
           </div>
         </Card>
         <Card className="card-interactive relative gap-1 overflow-hidden p-4">
           <div className="absolute top-0 right-0 left-0 h-[3px] bg-gradient-to-r from-[#B91C1C] to-rose-400" />
-          <div className="text-xs font-semibold text-muted-foreground">Tổng Chi đã ghi sổ</div>
+          <div className="text-xs font-semibold text-muted-foreground">Tổng Chi đã ghi sổ ({periodLabel})</div>
           <div className="font-heading text-lg font-extrabold text-[#B91C1C] tabular-nums dark:text-red-400">
             <OdometerNumber value={`-${formatVnd(totalExp)}`} />
           </div>
@@ -285,14 +296,48 @@ export function LedgerPage({
           </TabsList>
         </Tabs>
 
-        <div className="relative min-w-[180px] flex-1">
+        <div className="relative min-w-[160px] flex-1">
           <Input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setVisibleCount(PAGE_SIZE);
+            }}
             placeholder="Tìm tên mặt hàng, đại lý, câu ghi âm..."
             className="h-9 text-xs"
           />
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {!scopeAllMonths && (
+            <Input
+              type="month"
+              aria-label="Chọn tháng xem sổ"
+              value={activeMonth}
+              onChange={(e) => {
+                const nextM = e.target.value;
+                if (nextM) {
+                  setInternalMonth(nextM);
+                  onMonthChange?.(nextM);
+                  setVisibleCount(PAGE_SIZE);
+                }
+              }}
+              className="h-9 w-auto font-mono text-xs font-bold"
+            />
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant={scopeAllMonths ? 'secondary' : 'outline'}
+            onClick={() => {
+              setScopeAllMonths((prev) => !prev);
+              setVisibleCount(PAGE_SIZE);
+            }}
+            className="h-9 shrink-0 text-xs font-bold"
+          >
+            {scopeAllMonths ? 'Lọc theo tháng' : 'Tất cả kỳ'}
+          </Button>
         </div>
 
         <Button
@@ -368,9 +413,11 @@ export function LedgerPage({
                   onClick={() => {
                     setFilterType('all');
                     setSearchQuery('');
+                    setScopeAllMonths(true);
+                    setVisibleCount(PAGE_SIZE);
                   }}
                 >
-                  Xóa bộ lọc
+                  Xem toàn bộ các kỳ
                 </Button>
               ) : (
                 <Button type="button" size="sm" onClick={() => setShowManualModal(true)}>
@@ -380,7 +427,8 @@ export function LedgerPage({
               )}
             </div>
           ) : (
-            filtered.map((tx, idx) => {
+            <>
+            {visibleItems.map((tx, idx) => {
             const isNeedsReview = tx.status === 'needs_review';
             const isRejected = tx.status === 'rejected';
             const hasMergedDocs = tx.linked_document_ids && tx.linked_document_ids.length >= 2;
@@ -541,7 +589,21 @@ export function LedgerPage({
                 </div>
               </motion.div>
             );
-          })
+          })}
+          {filtered.length > visibleCount && (
+            <div className="flex items-center justify-center p-3.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+                className="text-xs font-bold"
+              >
+                Xem thêm {Math.min(PAGE_SIZE, filtered.length - visibleCount)} dòng cũ hơn (còn {filtered.length - visibleCount})
+              </Button>
+            </div>
+          )}
+          </>
           )}
         </div>
       </Card>

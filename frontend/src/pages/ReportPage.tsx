@@ -491,6 +491,9 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
           <h3 className="font-heading font-bold text-foreground">
             Khoản mục giao dịch lớn nhất trong kỳ
           </h3>
+          {report.top_items.length === 0 ? (
+            <p className="text-xs text-muted-foreground">Chưa có giao dịch đã ghi sổ trong kỳ này.</p>
+          ) : (
           <div className="space-y-3">
             {report.top_items.map((item, idx) => {
               const widthPct = Math.max(Math.round((item.total_vnd / maxTopItem) * 100), 8);
@@ -514,6 +517,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
               );
             })}
           </div>
+          )}
         </Card>
 
         <Card className="p-5">
@@ -528,7 +532,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
               {report.price_increases.map((al, idx) => (
                 <div key={idx} className="rounded-xl bg-red-50/80 p-3.5 text-xs dark:border dark:border-red-500/25 dark:bg-red-950/40">
                   <div className="font-bold text-[#B91C1C] dark:text-red-300">
-                    {al.item} — Tăng +{al.pct}%
+                    {al.item} — {al.pct >= 0 ? `Tăng +${al.pct}%` : `Giảm ${Math.abs(al.pct)}%`}
                   </div>
                   <div className="mt-0.5 text-foreground">
                     Nhà cung cấp: <strong>{al.counterparty}</strong>

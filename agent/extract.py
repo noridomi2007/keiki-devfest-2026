@@ -37,9 +37,14 @@ async def extract_from_image(doc: DocumentRef, settings: AgentSettings) -> Extra
             "Chưa cấu hình GEMINI_API_KEY. Vui lòng thiết lập khóa Google Gemini API trong backend/.env hoặc cấu hình hệ thống để đọc ảnh chứng từ."
         )
 
+    from datetime import datetime, timedelta, timezone
     from google.genai import types
 
-    prompt_text = _load_prompt("extract_receipt.vi.md")
+    today_iso = settings.reference_date or datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+    prompt_text = (
+        f"{_load_prompt('extract_receipt.vi.md')}\n\n"
+        f"Ngày hiện tại tham chiếu (dùng năm/ngày này nếu chứng từ chỉ ghi ngày/tháng hoặc 'Hôm nay'): {today_iso}."
+    )
     resp, _model_used, _key_slot = await generate_content_with_failover(
         contents=[
             types.Part.from_bytes(data=doc.data, mime_type=doc.mime_type),

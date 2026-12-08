@@ -819,25 +819,22 @@ async def change_account_password(
     session: dict[str, Any] = Depends(require_session),
 ) -> dict[str, str]:
     hid = str(session.get("hid", ""))
-    user_key = next(
-        (k for k, u in repo.users.items() if u.get("household_id") == hid),
-        None,
-    )
+    user = repo.get_user_by_household(hid)
+    user_key = str(user.get("phone") or "") if user else ""
     if not user_key:
         hh = repo.get_household(hid)
         hh_phone = _normalize_phone(str((hh or {}).get("phone") or ""))
         if hh_phone:
             candidate = repo.get_user_by_phone(hh_phone)
             if candidate and candidate.get("household_id") == hid:
+                user = candidate
                 user_key = hh_phone
-    if not user_key:
+    if not user_key or not user:
         raise ApiError(
             status_code=400,
             code="PASSWORD_NOT_APPLICABLE",
             message="Tài khoản đăng nhập qua Google không sử dụng mật khẩu SĐT.",
         )
-
-    user = repo.get_user_by_phone(user_key) or repo.users[user_key]
     pw_ok = await asyncio.to_thread(
         _verify_password,
         payload.current_password,
@@ -870,6 +867,11 @@ async def change_account_password(
         "token_version": str(new_ver),
     }
     repo.save_user(user_key, updated_user)
+
+    hh_info = repo.get_household(hid)
+    if hh_info:
+        hh_info["token_version"] = str(new_ver)
+        repo.save_household(hid, hh_info)
 
     fresh_token = create_session_token(
         household_id=hid,

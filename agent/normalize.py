@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from agent.schemas import ExtractionResult
 
@@ -68,12 +68,16 @@ def parse_vnd_amount(raw: int | float | str | None) -> int | None:
             val = int(digits_only)
             return val if val > 0 else None
 
-    # Shorthand with decimal + unit: "1,25 triệu", "1.5 tr", "3.2 củ", "6,5 xị", "600k"
-    m_unit = re.search(
-        r"(\d+(?:[\.,]\d+)?)\s*(triệu|tr|củ|chai|xị|lít|chục|ngàn|nghìn|k)\b(?:\s*(\d+|rưỡi))?",
-        s,
+    # Pass 1: Explicit currency units ("1,25 triệu", "1.5 tr", "3.2 củ", "6,5 xị", "600k", "250 ngàn")
+    # Prefer the LAST explicit currency expression in a sentence (so "Bán 2 chai nước 30k" -> 30,000)
+    explicit_matches = list(
+        re.finditer(
+            r"(\d+(?:[\.,]\d+)?)\s*(triệu|tr|củ|xị|ngàn|nghìn|k)\b(?:\s*(\d+|rưỡi))?",
+            s,
+        )
     )
-    if m_unit:
+    if explicit_matches:
+        m_unit = explicit_matches[-1]
         num_str = m_unit.group(1).replace(",", ".")
         unit = m_unit.group(2)
         tail = m_unit.group(3)
@@ -81,10 +85,7 @@ def parse_vnd_amount(raw: int | float | str | None) -> int | None:
             "triệu": 1_000_000,
             "tr": 1_000_000,
             "củ": 1_000_000,
-            "chai": 1_000_000,
             "xị": 100_000,
-            "lít": 100_000,
-            "chục": 10_000,
             "ngàn": 1_000,
             "nghìn": 1_000,
             "k": 1_000,
@@ -93,12 +94,18 @@ def parse_vnd_amount(raw: int | float | str | None) -> int | None:
         if tail == "rưỡi":
             val += 0.5 * base_mult
         elif tail and tail.isdigit():
-            # e.g. "3 triệu 2" -> 3_200_000; "6 trăm 4" handled below
             scale = base_mult // (10 ** len(tail))
             val += int(tail) * scale
         return int(round(val))
 
-    # Spoken Central / Vietnamese words: e.g. "bảy trăm rưỡi ngàn", "sáu trăm tư", "tám trăm ngàn", "hai củ rưỡi"
+    # Explicit VND suffix inside a sentence (e.g. "Bán 2 chai nước 35.000đ" or "Thu 120.000 đồng")
+    explicit_dong = list(re.finditer(r"(\d[\d\.,]{2,})\s*(?:vnđ|vnd|đồng|đ)(?:\b|$)", s))
+    if explicit_dong:
+        digits_only = re.sub(r"[^\d]", "", explicit_dong[-1].group(1))
+        if digits_only and int(digits_only) > 0:
+            return int(digits_only)
+
+    # Pass 2: Spoken Central / Vietnamese words ("bảy trăm rưỡi ngàn", "sáu trăm tư", "hai củ rưỡi")
     m_hundreds = re.search(
         r"(một|hai|ba|bốn|năm|sáu|bảy|tám|chín|\d+)\s*trăm(?:\s*(rưỡi|mốt|hai|ba|bốn|tư|lăm|sáu|bảy|tám|chín|\d+))?(?:\s*(ngàn|nghìn))?",
         s,
@@ -115,22 +122,53 @@ def parse_vnd_amount(raw: int | float | str | None) -> int | None:
             total_k += t_val * 10
         return total_k * 1000
 
+    m_spoken_explicit = re.search(
+        r"(một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s*(triệu|củ|xị)(?:\s*(rưỡi|mốt|hai|ba|bốn|tư|lăm|sáu|bảy|tám|chín))?",
+        s,
+    )
+    if m_spoken_explicit:
+        n_val = VIET_NUMBERS[m_spoken_explicit.group(1)]
+        u_str = m_spoken_explicit.group(2)
+        tail_tok = m_spoken_explicit.group(3)
+        mult = {"triệu": 1_000_000, "củ": 1_000_000, "xị": 100_000}[u_str]
+        total = n_val * mult
+        if tail_tok == "rưỡi":
+            total += mult // 2
+        elif tail_tok in VIET_NUMBERS:
+            total += VIET_NUMBERS[tail_tok] * (mult // 10)
+        return total
+
+    # Pass 3: Ambiguous slang ("chai", "lít", "chục") ONLY when NOT followed by physical product nouns
+    _PHYSICAL_NOUN_AFTER_UNIT = (
+        r"(?!\s+(?:nước|dầu|bia|rượu|sữa|mắm|giấm|xăng|cồn|mật|trà|cà|ngọt|suối|"
+        r"trứng|quả|trái|gói|lon|hộp|bánh|cam|xoài|bắp|nem|chả|bò|gà|vịt|cá))"
+    )
+    m_slang_num = re.search(
+        rf"(\d+(?:[\.,]\d+)?)\s*(chai|lít|chục)\b{_PHYSICAL_NOUN_AFTER_UNIT}(?:\s*(\d+|rưỡi))?",
+        s,
+    )
+    if m_slang_num:
+        num_str = m_slang_num.group(1).replace(",", ".")
+        unit = m_slang_num.group(2)
+        tail = m_slang_num.group(3)
+        base_mult = {"chai": 1_000_000, "lít": 100_000, "chục": 10_000}[unit]
+        val = float(num_str) * base_mult
+        if tail == "rưỡi":
+            val += 0.5 * base_mult
+        elif tail and tail.isdigit():
+            scale = base_mult // (10 ** len(tail))
+            val += int(tail) * scale
+        return int(round(val))
+
     m_spoken_unit = re.search(
-        r"(một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s*(triệu|củ|chai|xị|lít|chục)(?:\s*(rưỡi|mốt|hai|ba|bốn|tư|lăm|sáu|bảy|tám|chín))?",
+        rf"(một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s*(chai|lít|chục)\b{_PHYSICAL_NOUN_AFTER_UNIT}(?:\s*(rưỡi|mốt|hai|ba|bốn|tư|lăm|sáu|bảy|tám|chín))?",
         s,
     )
     if m_spoken_unit:
         n_val = VIET_NUMBERS[m_spoken_unit.group(1)]
         u_str = m_spoken_unit.group(2)
         tail_tok = m_spoken_unit.group(3)
-        mult = {
-            "triệu": 1_000_000,
-            "củ": 1_000_000,
-            "chai": 1_000_000,
-            "xị": 100_000,
-            "lít": 100_000,
-            "chục": 10_000,
-        }[u_str]
+        mult = {"chai": 1_000_000, "lít": 100_000, "chục": 10_000}[u_str]
         total = n_val * mult
         if tail_tok == "rưỡi":
             total += mult // 2
@@ -149,7 +187,7 @@ def _resolve_ref_date(reference_date: date | str | None = None) -> date:
             return date.fromisoformat(reference_date.strip()[:10])
         except ValueError:
             pass
-    return date.today()
+    return datetime.now(timezone(timedelta(hours=7))).date()
 
 
 def normalize_date(raw: str | None, reference_date: date | str | None = None) -> str | None:

@@ -1371,6 +1371,15 @@ class TelegramBotService:
                         show_alert=True,
                     )
                     return
+                if tx.amount_vnd == 1000 and any(
+                    w.code == "MISSING_FIELD" and "số tiền" in w.message for w in tx.warnings
+                ):
+                    await self.answer_callback_query(
+                        cq_id,
+                        "Chứng từ này chưa rõ số tiền. Vui lòng bấm '✏️ Sửa số tiền' để nhập số tiền thật trước khi duyệt.",
+                        show_alert=True,
+                    )
+                    return
                 now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 updated = tx.model_copy(
                     update={

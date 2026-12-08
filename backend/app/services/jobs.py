@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 import uuid
@@ -77,6 +78,7 @@ class JobRunner:
             settings=AgentSettings(
                 gemini_api_key=settings.gemini_api_key or None,
                 gemini_model=settings.gemini_model,
+                reference_date=datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d"),
             ),
         )
 

@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
-from agent.client import resolve_gemini_api_keys
+from agent.client import reset_gemini_key_pool, resolve_gemini_api_keys
 from backend.app.core.config import settings
 from backend.app.core.errors import ApiError
 from backend.app.core.security import (
@@ -74,6 +74,7 @@ async def update_gemini_apikey(
     clean_key = payload.gemini_api_key.strip()
     settings.gemini_api_key = clean_key
     os.environ["GEMINI_API_KEY"] = clean_key
+    reset_gemini_key_pool()
     if payload.gemini_model.strip():
         settings.gemini_model = payload.gemini_model.strip()
         os.environ["GEMINI_MODEL"] = settings.gemini_model
@@ -91,9 +92,10 @@ async def clear_gemini_apikey(
 ) -> dict[str, object]:
     settings.gemini_api_key = ""
     os.environ.pop("GEMINI_API_KEY", None)
+    reset_gemini_key_pool()
     return {
         "status": "ok",
-        "gemini_configured": False,
+        "gemini_configured": bool(resolve_gemini_api_keys()),
         "message": "Đã xóa khóa Gemini API khỏi bộ nhớ phiên.",
     }
 

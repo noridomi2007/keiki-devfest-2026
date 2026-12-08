@@ -168,6 +168,32 @@ async def patch_transaction(
             for it in (payload.items or [])
         ]
 
+    # Keep tax_group consistent when transaction type changes between revenue and expense
+    next_type = updates.get("type", tx.type)
+    next_tax_group = updates.get("tax_group", tx.tax_group)
+    if next_type == "expense" and next_tax_group != "khong_tinh_thue":
+        updates["tax_group"] = "khong_tinh_thue"
+    elif next_type == "revenue" and (not next_tax_group or next_tax_group == "khong_tinh_thue"):
+        ext_check = ExtractionResult(
+            type="revenue",
+            category=updates.get("category", tx.category),
+            counterparty=updates.get("counterparty", tx.counterparty),
+            transcript=tx.transcript,
+            items=updates.get("items", tx.items) or [],
+        )
+        _, inferred_grp = classify_category_and_tax(ext_check)
+        updates["tax_group"] = inferred_grp if inferred_grp != "khong_tinh_thue" else "phan_phoi_hang_hoa"
+
+    # Once user explicitly edits amount_vnd, clear any MISSING_FIELD warning on 'số tiền'
+    if "amount_vnd" in updates and updates["amount_vnd"] and updates["amount_vnd"] > 0:
+        cleaned_warnings = []
+        for w in tx.warnings:
+            if w.code == "MISSING_FIELD" and "số tiền" in w.message:
+                continue
+            cleaned_warnings.append(w)
+        if len(cleaned_warnings) != len(tx.warnings):
+            updates["warnings"] = cleaned_warnings
+
     changes: list[str] = []
     if "amount_vnd" in updates and updates["amount_vnd"] != tx.amount_vnd:
         old_a = f"{tx.amount_vnd:,}".replace(",", ".")
@@ -241,6 +267,15 @@ async def confirm_transaction(
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     merge_flag = payload.merge_into_duplicate if payload else False
+
+    if not merge_flag and tx.amount_vnd == 1000 and any(
+        w.code == "MISSING_FIELD" and "số tiền" in w.message for w in tx.warnings
+    ):
+        raise ApiError(
+            status_code=400,
+            code="AMOUNT_REQUIRED_BEFORE_CONFIRM",
+            message="Chứng từ này chưa rõ số tiền thực tế. Vui lòng bấm 'Sửa lại số tiền' trước khi duyệt ghi vào sổ.",
+        )
 
     if merge_flag and tx.duplicate_of_id:
         orig_tx = repo.get_transaction(tx.duplicate_of_id)

@@ -62,6 +62,7 @@ export interface HouseholdRegisterPayload {
   name: string;
   tax_code?: string;
   address?: string;
+  otp_code?: string;
 }
 
 export const api = {
@@ -244,6 +245,15 @@ export const api = {
       {
         method: 'POST',
         body: JSON.stringify({ phone }),
+      }
+    ),
+
+  sendPhoneOtp: (phone: string, purpose: 'register' | 'reset' = 'register') =>
+    requestJson<{ status: string; channel: string; expires_in_seconds: number; message: string }>(
+      '/api/auth/otp/send',
+      {
+        method: 'POST',
+        body: JSON.stringify({ phone, purpose }),
       }
     ),
 

@@ -585,6 +585,17 @@ def test_durable_eviction_preserves_sqlite_data(tmp_path: Path):
     assert test_repo.get_transaction("txn_d_0") is not None
     assert test_repo.get_document("doc_d_0") is not None
 
+    # Same durability guarantee for households & users when RAM cache evicts
+    test_repo.MAX_HOUSEHOLDS = 2
+    test_repo.MAX_USERS = 2
+    for i in range(4):
+        h_i = f"hh_ev_{i}"
+        ph_i = f"090111220{i}"
+        test_repo.save_household(h_i, {"id": h_i, "name": f"Quán {i}", "owner": f"Chủ {i}"})
+        test_repo.save_user(ph_i, {"phone": ph_i, "household_id": h_i, "owner": f"Chủ {i}"})
+    assert test_repo.get_household("hh_ev_0")["name"] == "Quán 0"
+    assert test_repo.get_user_by_phone("0901112200") is not None
+
 
 @pytest.mark.asyncio
 async def test_multi_instance_sse_polls_firestore_and_completes(monkeypatch: pytest.MonkeyPatch):
@@ -726,3 +737,142 @@ async def test_production_config_guard_api_404_and_telegram_dispatch(monkeypatch
     finally:
         settings.is_cloud_run = orig_cloud
         settings.admin_token = orig_admin
+
+
+@pytest.mark.asyncio
+async def test_user_readiness_password_revocation_missing_amount_guard_and_zip_resilience(tmp_path: Path):
+    """Verify change-password cross-instance token revocation, missing-amount confirm guard, type-safe duplicate check, and resilient ZIP export."""
+    import io
+    import zipfile
+    import openpyxl
+    from agent.schemas import ExtractionResult, Warning
+    from agent.tools.duplicates import check_duplicate
+
+    repo.reset_to_seed()
+    rate_limiter.reset()
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            # 1. Register, edit contact phone in profile, then change password -> old token must be invalid even after RAM flush!
+            r_reg = await client.post(
+                "/api/auth/register",
+                json={
+                    "phone": "0912345678",
+                    "password": "InitialPassword!1",
+                    "owner": "Anh Hoàng",
+                    "name": "Tạp Hóa Hoàng Gia",
+                },
+            )
+            assert r_reg.status_code == 200
+            hid = r_reg.json()["household"]["id"]
+            old_tok = create_session_token(household_id=hid, owner="Anh Hoàng", token_version=1)
+
+            # Edit display phone in profile to a different hotline number
+            r_prof = await client.patch(
+                "/api/household/profile",
+                json={"name": "Tạp Hóa Hoàng Gia", "owner": "Anh Hoàng", "phone": "0988777666"},
+            )
+            assert r_prof.status_code == 200
+
+            r_chg = await client.post(
+                "/api/auth/change-password",
+                json={"current_password": "InitialPassword!1", "new_password": "UpdatedPassword!2"},
+            )
+            assert r_chg.status_code == 200
+            # Verify household persisted token_version >= 2 (so fresh Cloud Run instances reject old_tok)
+            assert repo.get_household_persisted_token_version(hid) >= 2
+            assert verify_session_token(old_tok) is None
+
+            # 2. Missing-amount placeholder (1000 VND + MISSING_FIELD) must block blind confirm until edited
+            missing_tx = Transaction(
+                id="txn_missing_amt",
+                household_id=hid,
+                date="2026-12-08",
+                type="revenue",
+                tax_group="phan_phoi_hang_hoa",
+                amount_vnd=1000,
+                counterparty="Khách lẻ",
+                status="needs_review",
+                warnings=[Warning(code="MISSING_FIELD", severity="high", message="Chứng từ còn thiếu thông tin: số tiền.")],
+                created_at="2026-12-08T08:00:00Z",
+                updated_at="2026-12-08T08:00:00Z",
+            )
+            repo.save_transaction(missing_tx)
+
+            r_blind_confirm = await client.post("/api/transactions/txn_missing_amt/confirm")
+            assert r_blind_confirm.status_code == 400
+            assert r_blind_confirm.json()["error"]["code"] == "AMOUNT_REQUIRED_BEFORE_CONFIRM"
+
+            # After patching the real amount, confirm succeeds cleanly
+            r_patch_amt = await client.patch("/api/transactions/txn_missing_amt", json={"amount_vnd": 185_000})
+            assert r_patch_amt.status_code == 200
+            r_good_confirm = await client.post("/api/transactions/txn_missing_amt/confirm")
+            assert r_good_confirm.status_code == 200
+            assert r_good_confirm.json()["amount_vnd"] == 185_000
+            assert r_good_confirm.json()["status"] == "recorded"
+
+            # 3. Revenue vs Expense with identical amount/date must NOT trigger false CROSS_DUPLICATE
+            exp_ext = ExtractionResult(
+                date="2026-12-08",
+                type="expense",
+                amount_vnd=185_000,
+                counterparty="Mua đá viên",
+                payment_method="transfer",
+            )
+            dup_w, dup_id = await check_duplicate(exp_ext, repo=repo, household_id=hid, doc_kind="transfer")
+            assert dup_w == [] and dup_id is None
+
+            # 4. Patching an expense into revenue auto-fixes tax_group so Excel S2a & S2c match 100%,
+            #    and a missing document file does not crash ZIP export
+            from backend.app.models import DocumentRecord
+
+            repo.save_document(
+                DocumentRecord(
+                    id="doc_missing_file",
+                    household_id=hid,
+                    kind="image",
+                    mime_type="image/jpeg",
+                    sha256="sha_missing",
+                    storage_path=f"{hid}/does_not_exist_on_disk.jpg",
+                    uploaded_at="2026-12-08T09:00:00Z",
+                )
+            )
+            repo.save_transaction(
+                Transaction(
+                    id="txn_exp_to_rev",
+                    household_id=hid,
+                    document_id="doc_missing_file",
+                    linked_document_ids=["doc_missing_file"],
+                    date="2026-12-08",
+                    type="expense",
+                    category="nhap_hang",
+                    tax_group="khong_tinh_thue",
+                    amount_vnd=320_000,
+                    counterparty="Đơn sỉ",
+                    status="recorded",
+                    created_at="2026-12-08T09:00:00Z",
+                    updated_at="2026-12-08T09:00:00Z",
+                )
+            )
+            r_flip = await client.patch("/api/transactions/txn_exp_to_rev", json={"type": "revenue"})
+            assert r_flip.status_code == 200
+            assert r_flip.json()["tax_group"] != "khong_tinh_thue"
+
+            r_zip = await client.get("/api/export?month=2026-12&evidence=true")
+            assert r_zip.status_code == 200
+            with zipfile.ZipFile(io.BytesIO(r_zip.content)) as zf:
+                csv_text = zf.read("doi_chieu_chung_tu.csv").decode("utf-8-sig")
+                assert "[Thieu_tep_goc:doc_missing_file]" in csv_text
+                wb = openpyxl.load_workbook(io.BytesIO(zf.read("So_Ke_Toan_TT152_Keiki_2026-12.xlsx")))
+                s2a = wb["S2a-HKD_DoanhThu"]
+                s2c = wb["S2c-HKD_DoanhThuChiPhi"]
+                assert s2a.cell(s2a.max_row - 2, 4).value == 505_000
+                assert s2c.cell(s2c.max_row - 1, 5).value == 505_000
+
+            # 5. Durable repo does NOT leak demo price_history.json into real user households
+            durable_repo = MemoryRepo(persist=True, db_file=tmp_path / "real_user.db")
+            pts = await durable_repo.price_history("hh_real", "ca phe hat 1kg")
+            assert pts == []
+    finally:
+        rate_limiter.reset()
+        repo.reset_to_seed()

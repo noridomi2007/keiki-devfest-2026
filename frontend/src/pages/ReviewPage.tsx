@@ -55,9 +55,13 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
     }
   };
 
+  const isMissingAmountTx = (tx: Transaction) =>
+    tx.amount_vnd === 1000 &&
+    tx.warnings.some((w) => w.code === 'MISSING_FIELD' && w.message.includes('số tiền'));
+
   const startEdit = (tx: Transaction) => {
     setEditingId(tx.id);
-    setEditAmount(String(tx.amount_vnd));
+    setEditAmount(isMissingAmountTx(tx) ? '' : String(tx.amount_vnd));
     setEditCounterparty(tx.counterparty || '');
     setEditItems(tx.items ? tx.items.map((it) => ({ ...it })) : []);
   };
@@ -369,7 +373,7 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                         <span className="text-xs text-muted-foreground">Tổng số tiền đọc được:</span>
                         <div>
                           <span className="mt-0.5 inline-block rounded bg-[#FEF08A]/75 px-2 py-0.5 font-mono text-base font-extrabold text-[#B91C1C] tabular-nums dark:bg-red-500/20 dark:text-red-200">
-                            {formatVnd(tx.amount_vnd)}
+                            {isMissingAmountTx(tx) ? 'Chưa rõ số tiền' : formatVnd(tx.amount_vnd)}
                           </span>
                         </div>
                       </div>

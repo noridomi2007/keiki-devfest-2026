@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -672,8 +672,6 @@ class MemoryRepo:
 
             if self._entity_firestore:
                 self._fs_set(self.COL_HOUSEHOLDS, household_id, clean)
-                for ev_k, _ in evicted:
-                    self._fs_delete(self.COL_HOUSEHOLDS, ev_k)
             elif self._firestore_db is not None:
                 self._save_snapshot()
             elif self._persistence_enabled:
@@ -681,8 +679,6 @@ class MemoryRepo:
                     "INSERT OR REPLACE INTO households (id, data) VALUES (?, ?)",
                     (household_id, json.dumps(clean, ensure_ascii=False)),
                 )
-                for ev_k, _ in evicted:
-                    self._sqlite_execute("DELETE FROM households WHERE id = ?", (ev_k,))
             return self.households[household_id]
 
     def get_household(self, household_id: str) -> dict[str, str]:
@@ -693,7 +689,25 @@ class MemoryRepo:
                 self._sync_token_version_from_dict(household_id, clean)
                 self.households[household_id] = clean
                 return clean
-        return self.households.get(household_id) or self.household_info
+        cached = self.households.get(household_id)
+        if cached is not None:
+            return cached
+        if self._persistence_enabled and self._firestore_db is None and household_id and self._db_file.exists():
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._open_sqlite(initialize=True)
+                row = conn.execute("SELECT data FROM households WHERE id = ?", (household_id,)).fetchone()
+                if row:
+                    clean = json.loads(row[0])
+                    self._sync_token_version_from_dict(household_id, clean)
+                    self.households[household_id] = clean
+                    return clean
+            except Exception as exc:
+                logger.warning("SQLite get_household warning: %s", exc)
+            finally:
+                if conn is not None:
+                    conn.close()
+        return self.household_info
 
     def save_user(self, phone: str, user_record: dict[str, str]) -> dict[str, str]:
         with self._lock:
@@ -728,8 +742,6 @@ class MemoryRepo:
 
             if self._entity_firestore:
                 self._fs_set(self.COL_USERS, phone, u_copy)
-                for ev_k, _ in evicted:
-                    self._fs_delete(self.COL_USERS, ev_k)
             elif self._firestore_db is not None:
                 self._save_snapshot()
             elif self._persistence_enabled:
@@ -737,8 +749,6 @@ class MemoryRepo:
                     "INSERT OR REPLACE INTO users (phone, data) VALUES (?, ?)",
                     (phone, json.dumps(u_copy, ensure_ascii=False)),
                 )
-                for ev_k, _ in evicted:
-                    self._sqlite_execute("DELETE FROM users WHERE phone = ?", (ev_k,))
             return self.users[phone]
 
     def get_user_by_phone(self, phone: str) -> dict[str, str] | None:
@@ -751,7 +761,60 @@ class MemoryRepo:
                     self._sync_token_version_from_dict(hid_str, clean)
                 self.users[phone] = clean
                 return clean
-        return self.users.get(phone)
+        cached = self.users.get(phone)
+        if cached is not None:
+            return cached
+        if self._persistence_enabled and self._firestore_db is None and phone and self._db_file.exists():
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._open_sqlite(initialize=True)
+                row = conn.execute("SELECT data FROM users WHERE phone = ?", (phone,)).fetchone()
+                if row:
+                    clean = {k: str(v) for k, v in json.loads(row[0]).items() if v is not None}
+                    hid_str = str(clean.get("household_id") or "")
+                    if hid_str:
+                        self._sync_token_version_from_dict(hid_str, clean)
+                    self.users[phone] = clean
+                    return clean
+            except Exception as exc:
+                logger.warning("SQLite get_user_by_phone warning: %s", exc)
+            finally:
+                if conn is not None:
+                    conn.close()
+        return None
+
+    def get_user_by_household(self, household_id: str) -> dict[str, str] | None:
+        hid = (household_id or "").strip()
+        if not hid:
+            return None
+        for u in self.users.values():
+            if u.get("household_id") == hid:
+                return dict(u)
+        if self._entity_firestore:
+            rows = self._fs_query_eq(self.COL_USERS, "household_id", hid)
+            if rows:
+                usr = {k: str(v) for k, v in rows[0].items() if v is not None}
+                ph = usr.get("phone", "")
+                if ph:
+                    self.users[ph] = usr
+                return dict(usr)
+            return None
+        if self._persistence_enabled and self._firestore_db is None and self._db_file.exists():
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._open_sqlite(initialize=True)
+                for (ph, raw) in conn.execute("SELECT phone, data FROM users"):
+                    usr = json.loads(raw)
+                    if str(usr.get("household_id") or "") == hid:
+                        clean = {k: str(v) for k, v in usr.items() if v is not None}
+                        self.users[str(ph)] = clean
+                        return dict(clean)
+            except Exception as exc:
+                logger.warning("SQLite get_user_by_household warning: %s", exc)
+            finally:
+                if conn is not None:
+                    conn.close()
+        return None
 
     # ------------------------------------------------------------------
     # Durable Session Security (Revoked JTIs & Token Versions)
@@ -840,7 +903,7 @@ class MemoryRepo:
 
     @staticmethod
     def _current_month() -> str:
-        return datetime.now(timezone.utc).strftime("%Y-%m")
+        return datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m")
 
     def get_ai_usage(self, household_id: str, month: str | None = None) -> dict[str, int]:
         clean_month = self._extract_month(month) if month else self._current_month()
@@ -1321,6 +1384,7 @@ class MemoryRepo:
                 self._sync_household_documents_from_firestore(household_id)
 
         target_date_str = date_str or kwargs.get("date", "")
+        target_tx_type = kwargs.get("tx_type")
         matches: list[Transaction] = []
 
         if sha256:
@@ -1343,6 +1407,8 @@ class MemoryRepo:
 
         for tx in self.transactions.values():
             if tx.household_id != household_id or tx.status == "rejected":
+                continue
+            if target_tx_type and tx.type != target_tx_type:
                 continue
             if tx.amount_vnd != amount_vnd:
                 continue
@@ -1384,11 +1450,17 @@ class MemoryRepo:
         if self._entity_firestore and household_id:
             self._sync_household_transactions_from_firestore(household_id)
 
-        pts: list[PricePoint] = [
-            p
-            for p in self.price_points
-            if len(p.item_norm) >= 2 and (clean_item in p.item_norm or p.item_norm in clean_item)
-        ]
+        # Only include reference seed price catalog in ephemeral (non-persistent) test mode;
+        # real persisted households only compare against their own historical purchases.
+        pts: list[PricePoint] = (
+            [
+                p
+                for p in self.price_points
+                if len(p.item_norm) >= 2 and (clean_item in p.item_norm or p.item_norm in clean_item)
+            ]
+            if not self._persistence_enabled
+            else []
+        )
         if household_id:
             for tx in self.transactions.values():
                 if tx.household_id != household_id or tx.status != "recorded" or tx.type != "expense":

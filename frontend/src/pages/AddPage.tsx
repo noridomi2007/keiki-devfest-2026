@@ -201,6 +201,7 @@ export function AddPage({
     try {
       const res = await api.submitVoiceText(transcript);
       setActiveJobId(res.job_id);
+      setSpokenText('');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Không thể gửi câu nói.');
     } finally {

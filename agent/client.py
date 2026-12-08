@@ -140,7 +140,7 @@ def create_gemini_client(api_key: str) -> Any:
     return genai.Client(
         vertexai=False,
         api_key=clean_key,
-        http_options=types.HttpOptions(timeout=20000),
+        http_options=types.HttpOptions(timeout=15000),
     )
 
 
@@ -160,10 +160,11 @@ async def generate_content_with_failover(
     config: Any = None,
     explicit_key: str | None = None,
     explicit_model: str | None = None,
+    max_total_seconds: float = 45.0,
 ) -> tuple[Any, str, int]:
     """
-    Execute client.models.generate_content with automatic multi-key failover (up to 10 keys)
-    and automatic model fallback.
+    Execute client.models.generate_content with automatic multi-key failover (up to 10 keys),
+    automatic model fallback, and a strict wall-clock deadline so user requests never hang.
     Returns (response, model_used, key_slot_1based).
     """
     all_keys = resolve_gemini_api_keys(explicit_key)
@@ -176,23 +177,35 @@ async def generate_content_with_failover(
     candidate_models = build_candidate_models(explicit_model)
     attempt_errors: list[str] = []
     last_exc: Exception | None = None
+    deadline = time.monotonic() + max(10.0, float(max_total_seconds))
 
-    for api_key in keys:
+    for key_idx, api_key in enumerate(keys):
+        if key_idx > 0 and time.monotonic() >= deadline:
+            break
         key_slot = (all_keys.index(api_key) + 1) if api_key in all_keys else 1
         client = create_gemini_client(api_key)
         key_failed_all_models = True
+        # When multiple keys exist, try at most 2 models per key before failing over to a fresh key
+        models_for_key = candidate_models[:2] if len(keys) > 1 else candidate_models
 
-        for model_name in candidate_models:
+        for m_idx, model_name in enumerate(models_for_key):
+            if (key_idx > 0 or m_idx > 0) and time.monotonic() >= deadline:
+                key_failed_all_models = False
+                break
             try:
                 kwargs: dict[str, Any] = {"model": model_name, "contents": contents}
                 if config is not None:
                     kwargs["config"] = config
-                resp = await asyncio.to_thread(client.models.generate_content, **kwargs)
+                remaining_budget = max(3.0, min(16.0, deadline - time.monotonic()))
+                resp = await asyncio.wait_for(
+                    asyncio.to_thread(client.models.generate_content, **kwargs),
+                    timeout=remaining_budget,
+                )
                 mark_gemini_key_healthy(api_key)
                 return resp, model_name, key_slot
             except Exception as exc:
                 last_exc = exc
-                raw_err = str(exc)
+                raw_err = "TimeoutError" if isinstance(exc, asyncio.TimeoutError) else str(exc)
                 attempt_errors.append(f"key#{key_slot}/{model_name}: {raw_err}")
                 switch_key, cooldown_sec = _classify_key_error(raw_err)
                 if switch_key:

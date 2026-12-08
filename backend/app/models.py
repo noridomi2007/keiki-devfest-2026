@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from pydantic import BaseModel, Field
 from agent.schemas import (
@@ -161,8 +162,12 @@ class PasswordChangeRequest(BaseModel):
     new_password: str
 
 
+def _current_vn_month() -> str:
+    return datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m")
+
+
 class PeriodLockRequest(BaseModel):
-    month: str = Field(default="2026-11", pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    month: str = Field(default_factory=_current_vn_month, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     reason: str = ""
 
 
@@ -174,7 +179,7 @@ class AgentChatToolCall(BaseModel):
 
 class AgentChatRequest(BaseModel):
     message: str
-    month: str = Field(default="2026-11", pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    month: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
 
 
 class AgentChatResponse(BaseModel):
@@ -186,4 +191,4 @@ class AgentChatResponse(BaseModel):
 
 class ApiKeyUpdateRequest(BaseModel):
     gemini_api_key: str
-    gemini_model: str = "gemini-3.1-flash-lite"
+    gemini_model: str = "gemini-3.5-flash-lite"

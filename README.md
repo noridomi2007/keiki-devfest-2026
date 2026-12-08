@@ -28,12 +28,15 @@ Sau đó mở trình duyệt tại: **http://localhost:8080**
 Nhờ cơ chế lưu trữ **Entity-level Firestore Collections** (mỗi chứng từ, giao dịch, người dùng, phiên bị thu hồi JTI và định mức AI lưu theo từng document độc lập), Keiki chạy an toàn với `--max-instances 10` mà không bị ghi đè xung đột:
 
 ```bash
+# Chế độ tiết kiệm / Beta test (tự scale về 0 khi không có người dùng — nằm trong Free Tier):
 gcloud run deploy keiki \
   --source . \
   --region asia-southeast1 \
   --allow-unauthenticated \
   --memory 1Gi --cpu 1 --timeout 300 \
-  --min-instances 1 --max-instances 10 --no-cpu-throttling \
-  --set-env-vars APP_ENV=production,GCP_PROJECT=<PROJECT_ID>,GCS_BUCKET=<BUCKET_NAME>,GEMINI_MODEL=gemini-3.1-flash-lite,GOOGLE_CLIENT_ID=<YOUR_CLIENT_ID>,USE_CLOUD_TTS=true,ENFORCE_AI_QUOTA=true \
-  --set-secrets GEMINI_API_KEY=gemini-api-key:latest,SESSION_SECRET=session-secret:latest,GOOGLE_TTS_API_KEY=google-tts-api-key:latest,ZALO_ZNS_ACCESS_TOKEN=zalo-zns-token:latest
+  --min-instances 0 --max-instances 1 \
+  --set-env-vars APP_ENV=production,GCP_PROJECT=<PROJECT_ID>,GCS_BUCKET=<BUCKET_NAME>,GEMINI_MODEL=gemini-3.5-flash-lite,GOOGLE_CLIENT_ID=<YOUR_CLIENT_ID>,ALLOWED_ORIGINS=<YOUR_HTTPS_ORIGIN>,USE_CLOUD_TTS=true,ENFORCE_AI_QUOTA=true,TELEGRAM_ENABLE_POLLING=false \
+  --set-secrets GEMINI_API_KEY=gemini-api-key:latest,SESSION_SECRET=session-secret:latest,ADMIN_TOKEN=admin-token:latest,GOOGLE_TTS_API_KEY=google-tts-api-key:latest,ZALO_ZNS_ACCESS_TOKEN=zalo-zns-token:latest
+
+# Khi mở rộng lưu lượng lớn (không cold-start, đa instance): đổi thành --min-instances 1 --max-instances 10 --no-cpu-throttling
 ```

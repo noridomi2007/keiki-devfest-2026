@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import AsyncIterator
 
 from agent.decide import decide_and_question
@@ -200,7 +200,8 @@ async def process_document(
     seq += 1
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    fallback_date = (ctx.settings.reference_date or now_iso[:10])[:10]
+    vn_today = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+    fallback_date = (ctx.settings.reference_date or vn_today)[:10]
     tx_draft = {
         "household_id": ctx.household_id,
         "document_id": doc.document_id,

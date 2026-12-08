@@ -82,7 +82,6 @@ async def health_check() -> dict[str, object]:
         "status": "ok",
         "service": "keiki",
         "gemini_configured": bool(active_keys),
-        "gemini_keys_count": len(active_keys),
         "telegram_configured": telegram_bot_service.is_configured,
         "telegram_bot_running": telegram_bot_service.is_running,
         "telegram_bot_username": telegram_bot_service.bot_username if telegram_bot_service.is_configured else "",

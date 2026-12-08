@@ -161,8 +161,9 @@ export function App() {
       return;
     }
 
-    const es = new EventSource('/api/household/events');
-    es.onmessage = (msg) => {
+    let es: EventSource | null = null;
+
+    const handleMessage = (msg: MessageEvent) => {
       try {
         const ev = JSON.parse(msg.data) as {
           type?: string;
@@ -210,8 +211,38 @@ export function App() {
       }
     };
 
+    const connectStream = () => {
+      if (es || document.visibilityState === 'hidden') return;
+      es = new EventSource('/api/household/events');
+      es.onmessage = handleMessage;
+    };
+
+    const disconnectStream = () => {
+      if (es) {
+        es.close();
+        es = null;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        // Close idle background SSE stream so Cloud Run can scale down to 0 cleanly
+        disconnectStream();
+      } else {
+        connectStream();
+        if (syncDebounceRef.current) window.clearTimeout(syncDebounceRef.current);
+        syncDebounceRef.current = window.setTimeout(() => {
+          void loadData();
+        }, 120);
+      }
+    };
+
+    connectStream();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     return () => {
-      es.close();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      disconnectStream();
       if (syncDebounceRef.current) window.clearTimeout(syncDebounceRef.current);
       if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
     };
@@ -513,6 +544,8 @@ export function App() {
                   {(activeTab === 'ledger' || activeTab === 'add') && (
                     <LedgerPage
                       transactions={transactions}
+                      month={activeMonth}
+                      onMonthChange={setActiveMonth}
                       onRefresh={loadData}
                       onSelectReviewItem={() => setActiveTab('review')}
                     />

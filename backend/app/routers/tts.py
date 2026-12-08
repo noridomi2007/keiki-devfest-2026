@@ -224,8 +224,12 @@ async def google_vietnamese_tts(
     - Falls back cleanly in local development when Cloud TTS credentials are absent
     """
     audio_bytes, provider, cache_hit = await synthesize_vietnamese_tts_bytes(text)
-    if not audio_bytes and provider == "empty":
-        return Response(content=b"", media_type="audio/mpeg")
+    if not audio_bytes:
+        status_code = 204 if provider == "empty" else 503
+        return Response(
+            status_code=status_code,
+            headers={"X-TTS-Provider": provider, "Cache-Control": "no-store"},
+        )
 
     return Response(
         content=audio_bytes,

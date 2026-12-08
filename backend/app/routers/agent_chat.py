@@ -6,7 +6,7 @@ import json
 import os
 import re
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from fastapi import APIRouter, Depends
 
@@ -334,7 +334,7 @@ async def run_agent_chat_for_household(
                 "Hạn mức sẽ tự làm mới vào đầu tháng sau."
             ),
         )
-    month = (month or datetime.now(timezone.utc).strftime("%Y-%m"))[:7]
+    month = (month or datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m"))[:7]
     clean_msg = sanitize_prompt_input(message or "").strip()
     norm = normalize_text(clean_msg)
 

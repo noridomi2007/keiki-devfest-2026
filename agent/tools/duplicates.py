@@ -23,6 +23,7 @@ async def check_duplicate(
         amount_vnd=ext.amount_vnd,
         sha256=sha256,
         doc_kind=doc_kind,
+        tx_type=ext.type,
     )
 
     if not matches:
@@ -33,7 +34,7 @@ async def check_duplicate(
 
     # Cross-modal duplicate: e.g. transfer screenshot matching an existing paper receipt (or vice versa)
     is_cross_modal = (
-        (doc_kind == "transfer" and orig.payment_method != "transfer_only")
+        (doc_kind == "transfer" and orig.payment_method != "transfer")
         or (doc_kind == "image" and orig.payment_method == "transfer")
         or (doc_kind == "audio" and orig.document_id is not None)
     )

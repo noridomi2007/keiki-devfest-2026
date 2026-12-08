@@ -19,7 +19,7 @@ PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = None) -> ExtractionResult:
     """Parse Vietnamese voice transcript for SMEs and household businesses into structured ExtractionResult."""
-    from datetime import date
+    from datetime import datetime, timedelta, timezone
 
     low = transcript.lower()
     norm = normalize_text(transcript)
@@ -29,7 +29,8 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
     tx_type = "expense" if is_expense else "revenue"
 
     parsed_amount = parse_vnd_amount(transcript)
-    tx_date = normalize_date(transcript, reference_date) or (reference_date or date.today().isoformat())
+    vn_today = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+    tx_date = normalize_date(transcript, reference_date) or (reference_date or vn_today)
     payment_method = "transfer" if "chuyen khoan" in norm else "cash"
 
     if parsed_amount is None or parsed_amount <= 0:
@@ -151,11 +152,11 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
 
 async def extract_from_voice(doc: DocumentRef, settings: AgentSettings) -> ExtractionResult:
     """Process Vietnamese audio recording or spoken text command via Google Gemini Multimodal API."""
-    from datetime import date
+    from datetime import datetime, timedelta, timezone
     from agent.client import generate_content_with_failover, resolve_gemini_api_keys
 
     has_keys = bool(resolve_gemini_api_keys(settings.gemini_api_key))
-    today_iso = settings.reference_date or date.today().isoformat()
+    today_iso = settings.reference_date or datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
     prompt_path = PROMPTS_DIR / "extract_voice.vi.md"
     base_prompt = (
         prompt_path.read_text(encoding="utf-8")

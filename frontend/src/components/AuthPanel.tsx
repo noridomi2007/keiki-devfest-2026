@@ -58,6 +58,10 @@ export function AuthPanel({
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const [googleClientId, setGoogleClientId] = useState(DEFAULT_GOOGLE_CLIENT_ID);
+  const [requireRegisterOtp, setRequireRegisterOtp] = useState(false);
+  const [otpProviderConfigured, setOtpProviderConfigured] = useState(true);
+  const [registerOtp, setRegisterOtp] = useState('');
+  const [otpSending, setOtpSending] = useState(false);
 
   useEffect(() => {
     setAuthMode(initialMode);
@@ -72,6 +76,11 @@ export function AuthPanel({
         if (cid) {
           setGoogleClientId(cid);
         }
+        setRequireRegisterOtp(Boolean(st.require_register_otp));
+        const isLocal =
+          typeof window !== 'undefined' &&
+          (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+        setOtpProviderConfigured(Boolean(st.otp_provider_configured) || isLocal);
       })
       .catch(() => {});
   }, []);
@@ -105,6 +114,10 @@ export function AuthPanel({
     e.preventDefault();
     setErrorMsg(null);
     if (authMode === 'register') {
+      if (requireRegisterOtp && registerOtp.trim().length !== 6) {
+        setErrorMsg('Vui lòng bấm "Nhận mã OTP" và nhập đủ 6 chữ số xác thực SĐT.');
+        return;
+      }
       setLoading(true);
       try {
         const res = await api.registerHousehold({
@@ -114,6 +127,7 @@ export function AuthPanel({
           name: shopName,
           tax_code: taxCode,
           address,
+          otp_code: requireRegisterOtp ? registerOtp.trim() : undefined,
         });
         onLoginSuccess(
           {
@@ -143,6 +157,24 @@ export function AuthPanel({
       address,
       auth_method: 'phone',
     });
+  };
+
+  const handleSendRegisterOtp = async () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (phone.replace(/\D/g, '').length < 8) {
+      setErrorMsg('Vui lòng nhập số điện thoại hợp lệ trước khi nhận mã OTP.');
+      return;
+    }
+    setOtpSending(true);
+    try {
+      const res = await api.sendPhoneOtp(phone, 'register');
+      setInfoMsg(res.message);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Không thể gửi mã OTP lúc này.');
+    } finally {
+      setOtpSending(false);
+    }
   };
 
   const handleRequestOtp = async (e: React.FormEvent) => {
@@ -580,6 +612,12 @@ export function AuthPanel({
                     <button
                       type="button"
                       onClick={() => {
+                        if (!otpProviderConfigured) {
+                          setErrorMsg(
+                            'Máy chủ hiện chưa bật cổng gửi SMS/Zalo OTP tự động. Vui lòng đăng nhập bằng Google hoặc liên hệ quản trị viên để cấp lại mật khẩu.'
+                          );
+                          return;
+                        }
                         setForgotStep('request');
                         setErrorMsg(null);
                         setInfoMsg(null);
@@ -659,6 +697,35 @@ export function AuthPanel({
                     />
                   </div>
                 </div>
+
+                {requireRegisterOtp && (
+                  <div className="rounded-xl border border-border bg-muted/45 p-3">
+                    <label className="block text-xs font-bold text-foreground">
+                      Mã xác thực SĐT (OTP 6 chữ số)
+                    </label>
+                    <div className="mt-1.5 flex gap-2">
+                      <Input
+                        type="text"
+                        inputMode="numeric"
+                        required
+                        maxLength={6}
+                        placeholder="Nhập 6 số OTP"
+                        value={registerOtp}
+                        onChange={(e) => setRegisterOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        className="font-mono text-sm font-bold tracking-widest"
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={otpSending || loading}
+                        onClick={handleSendRegisterOtp}
+                        className="shrink-0 text-xs font-bold"
+                      >
+                        {otpSending ? 'Đang gửi...' : 'Nhận mã OTP'}
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </>
             )}
 

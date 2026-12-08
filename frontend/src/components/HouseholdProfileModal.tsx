@@ -463,7 +463,7 @@ export function HouseholdProfileModal({
 
           {tgStatus && !tgStatus.configured ? (
             <p className="text-muted-foreground">
-              Máy chủ chưa cấu hình <code>TELEGRAM_BOT_TOKEN</code> trong <code>backend/.env</code>.
+              Tính năng kết nối Telegram Bot hiện chưa được bật trên máy chủ này.
             </p>
           ) : tgStatus?.linked ? (
             <div className="space-y-2.5">

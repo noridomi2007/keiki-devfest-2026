@@ -11,8 +11,8 @@ async def compare_price_history(
     household_id: str,
     threshold: float = 0.30,
 ) -> list[Warning]:
-    """Compare each item's unit_price_vnd against median of up to 10 historical prices."""
-    if not ext.items:
+    """Compare each expense item's unit_price_vnd against median of up to 10 historical purchase prices."""
+    if not ext.items or ext.type == "revenue":
         return []
 
     warnings: list[Warning] = []

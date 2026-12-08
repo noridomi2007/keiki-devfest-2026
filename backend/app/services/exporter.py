@@ -10,8 +10,17 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from backend.app.repositories.memory import MemoryRepo
+from backend.app.core.errors import ApiError
 from backend.app.core.security import sanitize_spreadsheet_cell
 from backend.app.services.storage import storage_service
+
+_REVENUE_TAX_GROUPS = {
+    "phan_phoi_hang_hoa",
+    "san_xuat_van_tai_an_uong",
+    "dich_vu_xay_dung",
+    "cho_thue_tai_san",
+    "kinh_doanh_khac",
+}
 
 
 def _month_bounds(month: str) -> tuple[str, str]:
@@ -132,11 +141,12 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
     for t in txs:
         if t.type != "revenue":
             continue
-        g1 = t.amount_vnd if t.tax_group == "phan_phoi_hang_hoa" else 0
-        g2 = t.amount_vnd if t.tax_group == "san_xuat_van_tai_an_uong" else 0
-        g3 = t.amount_vnd if t.tax_group == "dich_vu_xay_dung" else 0
-        g4 = t.amount_vnd if t.tax_group == "cho_thue_tai_san" else 0
-        g5 = t.amount_vnd if t.tax_group == "kinh_doanh_khac" else 0
+        eff_grp = t.tax_group if t.tax_group in _REVENUE_TAX_GROUPS else "phan_phoi_hang_hoa"
+        g1 = t.amount_vnd if eff_grp == "phan_phoi_hang_hoa" else 0
+        g2 = t.amount_vnd if eff_grp == "san_xuat_van_tai_an_uong" else 0
+        g3 = t.amount_vnd if eff_grp == "dich_vu_xay_dung" else 0
+        g4 = t.amount_vnd if eff_grp == "cho_thue_tai_san" else 0
+        g5 = t.amount_vnd if eff_grp == "kinh_doanh_khac" else 0
         tot_g1 += g1
         tot_g2 += g2
         tot_g3 += g3
@@ -417,11 +427,14 @@ def generate_export_zip(repo: MemoryRepo, month: str = "2026-11", household_id: 
                     continue
                 doc = repo.get_document(did)
                 if doc and doc.household_id == household_id:
-                    ext = Path(doc.storage_path).suffix or ".svg"
+                    ext = Path(doc.storage_path).suffix or ".jpg"
                     arc_name = f"chung_tu/{t.date}_{t.id}_{did}{ext}"
-                    raw_bytes = storage_service.read_bytes(doc.storage_path, doc.preset_hint)
-                    zf.writestr(arc_name, raw_bytes)
-                    saved_files.append(arc_name)
+                    try:
+                        raw_bytes = storage_service.read_bytes(doc.storage_path, doc.preset_hint)
+                        zf.writestr(arc_name, raw_bytes)
+                        saved_files.append(arc_name)
+                    except ApiError:
+                        saved_files.append(f"[Thieu_tep_goc:{did}]")
             writer.writerow([
                 sanitize_spreadsheet_cell(t.id),
                 sanitize_spreadsheet_cell(t.date),
