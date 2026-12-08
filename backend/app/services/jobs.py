@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
 from typing import Any, AsyncIterator
 
@@ -10,6 +11,8 @@ from agent.schemas import AgentContext, AgentSettings, DocumentRef, Transaction
 from backend.app.core.config import settings
 from backend.app.models import JobEventRecord, JobRecord
 from backend.app.repositories.memory import MemoryRepo, repo
+
+logger = logging.getLogger(__name__)
 
 
 class JobRunner:
@@ -23,6 +26,7 @@ class JobRunner:
         self.repo = repository
         self._queues: dict[str, list[asyncio.Queue[JobEventRecord | None]]] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
+        self._active_local_jobs: set[str] = set()
 
     def _broadcast(self, job_id: str, event: JobEventRecord | None) -> None:
         for q in self._queues.get(job_id, []):
@@ -50,6 +54,7 @@ class JobRunner:
                 if len(self._queues) < self.MAX_QUEUED_JOBS:
                     break
         self._queues[job_id] = []
+        self._active_local_jobs.add(job_id)
         task = asyncio.create_task(self._run_agent(job_id, doc_ref, household_id))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -165,6 +170,7 @@ class JobRunner:
                     self.repo.save_job(job)
                     self._broadcast(job_id, rec)
         except Exception:
+            logger.exception("Unhandled error in _run_agent for job %s (household=%s)", job_id, household_id)
             safe_msg = "Lỗi nội bộ khi xử lý chứng từ. Hệ thống đã ghi nhận để kiểm tra."
             err_ev = JobEventRecord(
                 job_id=job_id,
@@ -180,6 +186,7 @@ class JobRunner:
             self.repo.save_job(job)
             self._broadcast(job_id, err_ev)
         finally:
+            self._active_local_jobs.discard(job_id)
             self._broadcast(job_id, None)
 
     async def stream_events(self, job_id: str) -> AsyncIterator[str]:
@@ -210,6 +217,32 @@ class JobRunner:
                 yield f"data: {json.dumps(existing.model_dump(), ensure_ascii=False)}\n\n"
 
             if job.status in ("done", "error"):
+                return
+
+            # Cross-instance Cloud Run support: if this instance did not start the job
+            # and Firestore entity storage is active, poll Firestore for live events
+            # instead of waiting indefinitely on a local in-memory asyncio.Queue.
+            if job_id not in self._active_local_jobs and getattr(self.repo, "_entity_firestore", False):
+                poll_ticks = 0
+                max_polls = self.MAX_KEEPALIVE_ITERATIONS * 15
+                while poll_ticks < max_polls:
+                    await asyncio.sleep(1.0)
+                    poll_ticks += 1
+                    refreshed = await asyncio.to_thread(self.repo.get_job, job_id)
+                    if not refreshed:
+                        break
+                    job = refreshed
+                    finished = False
+                    for ev in list(refreshed.events):
+                        if ev.seq not in sent_seqs:
+                            sent_seqs.add(ev.seq)
+                            yield f"data: {json.dumps(ev.model_dump(), ensure_ascii=False)}\n\n"
+                        if ev.step in ("done", "error"):
+                            finished = True
+                    if finished or refreshed.status in ("done", "error"):
+                        break
+                    if poll_ticks % 15 == 0:
+                        yield ": keep-alive\n\n"
                 return
 
             keepalive_count = 0

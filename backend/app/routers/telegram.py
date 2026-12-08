@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from backend.app.core.config import settings
 from backend.app.core.errors import ApiError
-from backend.app.core.security import get_optional_session, require_session
+from backend.app.core.security import _has_valid_admin_token, get_optional_session, require_session
 from backend.app.repositories.memory import repo
 from backend.app.services.telegram_bot import telegram_bot_service
 
@@ -279,6 +279,19 @@ async def toggle_telegram_daily_summary(
         "daily_summary_enabled": bool(payload.enabled),
         "daily_summary_hour": settings.telegram_daily_summary_hour,
     }
+
+
+@router.post("/daily-summary/dispatch")
+async def dispatch_telegram_daily_summaries(request: Request) -> dict[str, object]:
+    """Protected endpoint for Google Cloud Scheduler to trigger 21:00 VN daily summaries once across multi-instance Cloud Run."""
+    if not _has_valid_admin_token(request):
+        raise ApiError(
+            status_code=403,
+            code="FORBIDDEN_ADMIN_REQUIRED",
+            message="Yêu cầu X-Admin-Token hợp lệ để kích hoạt tác vụ tổng kết định kỳ.",
+        )
+    sent = await telegram_bot_service.run_daily_summaries_if_due()
+    return {"status": "ok", "sent_count": sent}
 
 
 @router.post("/webhook")

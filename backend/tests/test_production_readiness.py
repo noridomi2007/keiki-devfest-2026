@@ -538,3 +538,191 @@ async def test_soft_delete_trash_restore_and_line_item_edit():
     finally:
         rate_limiter.reset()
         repo.reset_to_seed()
+
+
+def test_durable_eviction_preserves_sqlite_data(tmp_path: Path):
+    """RAM cache eviction in durable SQLite mode must NEVER delete persisted transactions or documents."""
+    from backend.app.models import DocumentRecord
+
+    db_path = tmp_path / "evict_safe.db"
+    test_repo = MemoryRepo(persist=True, db_file=db_path)
+    test_repo.MAX_TRANSACTIONS_PER_HOUSEHOLD = 2
+    test_repo.MAX_DOCUMENTS_PER_HOUSEHOLD = 2
+    hid = "hh_durable_1"
+    now_iso = "2026-12-01T10:00:00Z"
+
+    for i in range(4):
+        test_repo.save_document(
+            DocumentRecord(
+                id=f"doc_d_{i}",
+                household_id=hid,
+                kind="image",
+                mime_type="image/jpeg",
+                sha256=f"sha_{i}",
+                storage_path=f"{hid}/doc_d_{i}.jpg",
+                uploaded_at=now_iso,
+            )
+        )
+        test_repo.save_transaction(
+            Transaction(
+                id=f"txn_d_{i}",
+                household_id=hid,
+                date=f"2026-12-0{i + 1}",
+                type="revenue",
+                amount_vnd=100_000 * (i + 1),
+                counterparty=f"Khách {i}",
+                status="recorded",
+                created_at=now_iso,
+                updated_at=now_iso,
+            )
+        )
+
+    # RAM cache stays bounded, but ALL 4 rows remain intact and readable from SQLite
+    assert len(test_repo.transactions) <= 2
+    assert len(test_repo.documents) <= 2
+    all_txs = test_repo.list_transactions(household_id=hid)
+    assert len(all_txs) == 4
+    assert test_repo.get_transaction("txn_d_0") is not None
+    assert test_repo.get_document("doc_d_0") is not None
+
+
+@pytest.mark.asyncio
+async def test_multi_instance_sse_polls_firestore_and_completes(monkeypatch: pytest.MonkeyPatch):
+    """Instance B streaming a job started on Instance A must poll Firestore and emit done without hanging."""
+    import asyncio as _asyncio
+    from backend.app.models import JobEventRecord, JobRecord
+    from backend.app.services.jobs import JobRunner
+
+    class _FakeSnap:
+        def __init__(self, data: dict[str, Any] | None):
+            self._data = data
+            self.exists = data is not None
+
+        def to_dict(self):
+            return dict(self._data) if self._data is not None else None
+
+    class _FakeDocRef:
+        def __init__(self, store: dict[str, dict[str, Any]], doc_id: str):
+            self._store = store
+            self._doc_id = doc_id
+
+        def set(self, data: dict[str, Any]):
+            self._store[self._doc_id] = dict(data)
+
+        def get(self):
+            return _FakeSnap(self._store.get(self._doc_id))
+
+    class _FakeCol:
+        def __init__(self, store: dict[str, dict[str, Any]]):
+            self._store = store
+
+        def document(self, doc_id: str):
+            return _FakeDocRef(self._store, doc_id)
+
+        def stream(self):
+            return [_FakeSnap(v) for v in self._store.values()]
+
+    class _FakeFS:
+        def __init__(self):
+            self.cols: dict[str, dict[str, dict[str, Any]]] = {}
+
+        def collection(self, name: str):
+            return _FakeCol(self.cols.setdefault(name, {}))
+
+        def batch(self):
+            return object()
+
+    shared_fs = _FakeFS()
+    repo_a = MemoryRepo(persist=False)
+    repo_a._persistence_enabled = True
+    repo_a._firestore_db = shared_fs
+
+    repo_b = MemoryRepo(persist=False)
+    repo_b._persistence_enabled = True
+    repo_b._firestore_db = shared_fs
+
+    # Speed up polling sleep for unit test
+    orig_sleep = _asyncio.sleep
+
+    async def _fast_sleep(_sec: float):
+        await orig_sleep(0.01)
+
+    monkeypatch.setattr("backend.app.services.jobs.asyncio.sleep", _fast_sleep)
+
+    # Instance A creates running job
+    job = JobRecord(id="job_cross_1", household_id="hh_x", document_id="doc_x", status="running", events=[])
+    repo_a.save_job(job)
+
+    # Instance B streams events for job_cross_1 (not in repo_b's local active jobs)
+    runner_b = JobRunner(repo_b)
+
+    async def _complete_on_instance_a():
+        await orig_sleep(0.03)
+        job.events.append(
+            JobEventRecord(
+                job_id="job_cross_1",
+                seq=1,
+                step="done",
+                status="ok",
+                message="Hoàn tất từ Instance A",
+                data={"decision": "recorded"},
+            )
+        )
+        job.status = "done"
+        repo_a.save_job(job)
+
+    writer_task = _asyncio.create_task(_complete_on_instance_a())
+    received: list[dict[str, Any]] = []
+    async for chunk in runner_b.stream_events("job_cross_1"):
+        if chunk.startswith("data: "):
+            received.append(json.loads(chunk[6:].strip()))
+    await writer_task
+
+    assert any(ev["step"] == "done" and ev["message"] == "Hoàn tất từ Instance A" for ev in received)
+
+    # Also verify list_telegram_links() reads from Firestore on Instance B
+    repo_a.save_telegram_link("chat_999", {"household_id": "hh_x", "telegram_first_name": "Lan"})
+    links_b = repo_b.list_telegram_links()
+    assert any(l["chat_id"] == "chat_999" for l in links_b)
+
+
+@pytest.mark.asyncio
+async def test_production_config_guard_api_404_and_telegram_dispatch(monkeypatch: pytest.MonkeyPatch):
+    """Verify SESSION_SECRET fail-fast on Cloud Run, JSON 404 on unknown /api/* routes, and admin guard on dispatch."""
+    from backend.app.core.config import validate_production_config
+
+    orig_cloud = settings.is_cloud_run
+    orig_admin = settings.admin_token
+    try:
+        settings.is_cloud_run = True
+        monkeypatch.delenv("SESSION_SECRET", raising=False)
+        with pytest.raises(RuntimeError, match="SESSION_SECRET"):
+            validate_production_config()
+
+        monkeypatch.setenv("SESSION_SECRET", "short")
+        with pytest.raises(RuntimeError, match="SESSION_SECRET"):
+            validate_production_config()
+
+        monkeypatch.setenv("SESSION_SECRET", "a" * 64)
+        validate_production_config()
+
+        settings.is_cloud_run = False
+        settings.admin_token = "super-secret-admin-token"
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            r_404 = await client.get("/api/this-route-does-not-exist")
+            assert r_404.status_code == 404
+            assert r_404.json()["error"]["code"] == "NOT_FOUND"
+
+            r_forb = await client.post("/api/telegram/daily-summary/dispatch")
+            assert r_forb.status_code == 403
+
+            r_ok = await client.post(
+                "/api/telegram/daily-summary/dispatch",
+                headers={"X-Admin-Token": "super-secret-admin-token"},
+            )
+            assert r_ok.status_code == 200
+            assert r_ok.json()["status"] == "ok"
+    finally:
+        settings.is_cloud_run = orig_cloud
+        settings.admin_token = orig_admin

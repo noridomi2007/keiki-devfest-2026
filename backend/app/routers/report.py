@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from fastapi import APIRouter, Depends, Query
 from backend.app.models import PeriodLockRequest, PeriodLockState, ReportResponse
@@ -17,15 +18,16 @@ router = APIRouter(
 @router.get("", response_model=ReportResponse)
 async def get_report(
     period: str = Query("month"),
-    anchor: str = Query("2026-11-12"),
+    anchor: str | None = Query(None),
     session: dict[str, Any] = Depends(require_session),
 ) -> ReportResponse:
     hid = str(session.get("hid", ""))
+    resolved_anchor = anchor or datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
     return await build_report(
         repo=repo,
         household_id=hid,
         period=period,
-        anchor=anchor,
+        anchor=resolved_anchor,
     )
 
 

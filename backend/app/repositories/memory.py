@@ -138,6 +138,7 @@ class MemoryRepo:
         self._lock = threading.RLock()
         self._last_tx_chunks: int = 0
         self._last_doc_chunks: int = 0
+        self._tx_cache_evicted: bool = False
         self._firestore_db: Any = None
         if persist and os.environ.get("GCP_PROJECT", "").strip():
             try:
@@ -609,6 +610,7 @@ class MemoryRepo:
             self._load_reference_data()
             self._last_tx_chunks = 0
             self._last_doc_chunks = 0
+            self._tx_cache_evicted = False
             self._sqlite_initialized_path = None
             for target in (
                 self._state_file,
@@ -909,6 +911,53 @@ class MemoryRepo:
         key = f"{household_id}:{clean_month}"
         with self._lock:
             summary = self.get_quota_summary(household_id, clean_month)
+
+            # Use a real Firestore transaction when available for multi-instance atomicity
+            if self._entity_firestore and hasattr(self._firestore_db, "transaction"):
+                try:
+                    from google.cloud import firestore as _gcp_firestore
+
+                    doc_ref = self._firestore_db.collection(self.COL_AI_USAGE).document(key)
+                    txn = self._firestore_db.transaction()
+
+                    @_gcp_firestore.transactional
+                    def _txn_consume(tx_obj: Any) -> tuple[bool, int, int]:
+                        snap = doc_ref.get(transaction=tx_obj)
+                        cur = snap.to_dict() if getattr(snap, "exists", False) else {}
+                        cur_scans = int((cur or {}).get("ai_scans", 0))
+                        cur_chats = int((cur or {}).get("ai_chats", 0))
+                        if kind == "scan":
+                            if settings.enforce_ai_quota and cur_scans >= summary["ai_scans_limit"]:
+                                return False, cur_scans, cur_chats
+                            next_scans, next_chats = cur_scans + 1, cur_chats
+                        else:
+                            if settings.enforce_ai_quota and cur_chats >= summary["ai_chats_limit"]:
+                                return False, cur_scans, cur_chats
+                            next_scans, next_chats = cur_scans, cur_chats + 1
+                        tx_obj.set(
+                            doc_ref,
+                            {
+                                "household_id": household_id,
+                                "month": clean_month,
+                                "ai_scans": next_scans,
+                                "ai_chats": next_chats,
+                            },
+                        )
+                        return True, next_scans, next_chats
+
+                    ok_tx, new_scans, new_chats = _txn_consume(txn)
+                    self.ai_usage[key] = {"ai_scans": new_scans, "ai_chats": new_chats}
+                    updated = {
+                        **summary,
+                        "ai_scans_used": new_scans,
+                        "ai_scans_remaining": max(0, summary["ai_scans_limit"] - new_scans),
+                        "ai_chats_used": new_chats,
+                        "ai_chats_remaining": max(0, summary["ai_chats_limit"] - new_chats),
+                    }
+                    return ok_tx, updated
+                except Exception as exc:
+                    logger.warning("Firestore transactional quota fallback for %s: %s", key, exc)
+
             if kind == "scan":
                 if settings.enforce_ai_quota and summary["ai_scans_used"] >= summary["ai_scans_limit"]:
                     return False, summary
@@ -1094,6 +1143,22 @@ class MemoryRepo:
         return None
 
     def list_telegram_links(self) -> list[dict[str, Any]]:
+        if self._entity_firestore:
+            try:
+                col = self._firestore_db.collection(self.COL_TELEGRAM_LINKS)
+                stream_fn = getattr(col, "stream", None)
+                if callable(stream_fn):
+                    results: list[dict[str, Any]] = []
+                    for snap in stream_fn():
+                        data = snap.to_dict() if hasattr(snap, "to_dict") else None
+                        if isinstance(data, dict):
+                            cid = str(data.get("chat_id") or "")
+                            if cid:
+                                self.telegram_links[cid] = dict(data)
+                            results.append(dict(data))
+                    return results
+            except Exception as exc:
+                logger.warning("Firestore list_telegram_links warning: %s", exc)
         return [dict(v) for v in self.telegram_links.values()]
 
     def delete_telegram_link(self, chat_id: str) -> bool:
@@ -1176,6 +1241,27 @@ class MemoryRepo:
             return None
         return self.locked_periods.get(key)
 
+    def list_locked_periods(self, household_id: str) -> dict[str, dict[str, str]]:
+        hid = str(household_id or "").strip()
+        if not hid:
+            return {}
+        if self._entity_firestore:
+            rows = self._fs_query_eq(self.COL_LOCKED_PERIODS, "household_id", hid)
+            if rows is not None:
+                result: dict[str, dict[str, str]] = {}
+                for row in rows:
+                    m = str(row.get("month") or "").strip()
+                    if m:
+                        key = f"{hid}:{m}"
+                        self.locked_periods[key] = dict(row)
+                        result[key] = dict(row)
+                return result
+        return {
+            k: dict(v)
+            for k, v in self.locked_periods.items()
+            if k.startswith(f"{hid}:")
+        }
+
     def set_period_lock(
         self,
         household_id: str,
@@ -1188,7 +1274,12 @@ class MemoryRepo:
         with self._lock:
             if locked:
                 now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                info = {"month": clean_month, "locked_at": now_iso, "locked_by": actor}
+                info = {
+                    "household_id": household_id,
+                    "month": clean_month,
+                    "locked_at": now_iso,
+                    "locked_by": actor,
+                }
                 self.locked_periods[key] = info
                 if self._entity_firestore:
                     self._fs_set(self.COL_LOCKED_PERIODS, key, info)
@@ -1338,7 +1429,6 @@ class MemoryRepo:
 
     def save_document(self, doc: DocumentRecord) -> DocumentRecord:
         with self._lock:
-            evicted_ids: list[str] = []
             if doc.id not in self.documents:
                 evicted_docs: list[DocumentRecord] = []
                 if doc.household_id:
@@ -1348,33 +1438,32 @@ class MemoryRepo:
                         ev = self.documents.pop(oldest_hh_doc, None)
                         if ev is not None:
                             evicted_docs.append(ev)
-                            evicted_ids.append(oldest_hh_doc)
                 other_tenant_docs = {
                     k for k, d in self.documents.items() if d.household_id and d.household_id != doc.household_id
                 }
-                for ev_k, ev in self._evict_oldest_if_full(
+                for _, ev in self._evict_oldest_if_full(
                     self.documents, self.MAX_DOCUMENTS, protected_keys=other_tenant_docs
                 ):
                     if isinstance(ev, DocumentRecord):
                         evicted_docs.append(ev)
-                        evicted_ids.append(ev_k)
                 if len(self.documents) >= self.MAX_DOCUMENTS * 2:
-                    for ev_k, ev in self._evict_oldest_if_full(self.documents, self.MAX_DOCUMENTS * 2):
+                    for _, ev in self._evict_oldest_if_full(self.documents, self.MAX_DOCUMENTS * 2):
                         if isinstance(ev, DocumentRecord):
                             evicted_docs.append(ev)
-                            evicted_ids.append(ev_k)
-                for ev in evicted_docs:
-                    if ev.storage_path and not any(
-                        d.storage_path == ev.storage_path for d in self.documents.values()
-                    ):
-                        storage_service.delete_bytes(ev.storage_path)
+                # Only delete orphaned local files in ephemeral (non-persistent) mode.
+                # In durable mode (Firestore / SQLite), eviction only bounds RAM cache
+                # and MUST NEVER delete persisted accounting vouchers or GCS files.
+                if not self._persistence_enabled:
+                    for ev in evicted_docs:
+                        if ev.storage_path and not any(
+                            d.storage_path == ev.storage_path for d in self.documents.values()
+                        ):
+                            storage_service.delete_bytes(ev.storage_path)
 
             self.documents[doc.id] = doc
             dumped = doc.model_dump()
             if self._entity_firestore:
                 self._fs_set(self.COL_DOCUMENTS, doc.id, dumped)
-                for ev_k in evicted_ids:
-                    self._fs_delete(self.COL_DOCUMENTS, ev_k)
             elif self._firestore_db is not None:
                 self._save_snapshot()
             elif self._persistence_enabled:
@@ -1382,8 +1471,6 @@ class MemoryRepo:
                     "INSERT OR REPLACE INTO documents (id, household_id, data) VALUES (?, ?, ?)",
                     (doc.id, doc.household_id, json.dumps(dumped, ensure_ascii=False)),
                 )
-                for ev_k in evicted_ids:
-                    self._sqlite_execute("DELETE FROM documents WHERE id = ?", (ev_k,))
             return doc
 
     def get_document(self, doc_id: str) -> DocumentRecord | None:
@@ -1393,7 +1480,24 @@ class MemoryRepo:
                 doc = DocumentRecord.model_validate(remote)
                 self.documents[doc.id] = doc
                 return doc
-        return self.documents.get(doc_id)
+        cached = self.documents.get(doc_id)
+        if cached is not None:
+            return cached
+        if self._persistence_enabled and self._firestore_db is None and doc_id and self._db_file.exists():
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._open_sqlite(initialize=True)
+                row = conn.execute("SELECT data FROM documents WHERE id = ?", (doc_id,)).fetchone()
+                if row:
+                    doc = DocumentRecord.model_validate(json.loads(row[0]))
+                    self.documents[doc.id] = doc
+                    return doc
+            except Exception as exc:
+                logger.warning("SQLite get_document warning: %s", exc)
+            finally:
+                if conn is not None:
+                    conn.close()
+        return None
 
     def save_job(self, job: JobRecord) -> JobRecord:
         with self._lock:
@@ -1434,7 +1538,30 @@ class MemoryRepo:
     ) -> list[Transaction]:
         if self._entity_firestore and household_id:
             self._sync_household_transactions_from_firestore(household_id)
-        items = [t for t in self.transactions.values() if t.household_id == household_id]
+        if (
+            self._tx_cache_evicted
+            and self._persistence_enabled
+            and self._firestore_db is None
+            and household_id
+            and self._db_file.exists()
+        ):
+            items: list[Transaction] = []
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._open_sqlite(initialize=True)
+                for (raw,) in conn.execute(
+                    "SELECT data FROM transactions WHERE household_id = ?",
+                    (household_id,),
+                ):
+                    items.append(Transaction.model_validate(json.loads(raw)))
+            except Exception as exc:
+                logger.warning("SQLite list_transactions warning: %s", exc)
+                items = [t for t in self.transactions.values() if t.household_id == household_id]
+            finally:
+                if conn is not None:
+                    conn.close()
+        else:
+            items = [t for t in self.transactions.values() if t.household_id == household_id]
         if status:
             items = [t for t in items if t.status == status]
         else:
@@ -1456,11 +1583,28 @@ class MemoryRepo:
                 tx = Transaction.model_validate(remote)
                 self.transactions[tx.id] = tx
                 return tx
-        return self.transactions.get(tx_id)
+        cached = self.transactions.get(tx_id)
+        if cached is not None:
+            return cached
+        if self._persistence_enabled and self._firestore_db is None and tx_id and self._db_file.exists():
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = self._open_sqlite(initialize=True)
+                row = conn.execute("SELECT data FROM transactions WHERE id = ?", (tx_id,)).fetchone()
+                if row:
+                    tx = Transaction.model_validate(json.loads(row[0]))
+                    self.transactions[tx.id] = tx
+                    return tx
+            except Exception as exc:
+                logger.warning("SQLite get_transaction warning: %s", exc)
+            finally:
+                if conn is not None:
+                    conn.close()
+        return None
 
     def save_transaction(self, tx: Transaction) -> Transaction:
         with self._lock:
-            evicted_ids: list[str] = []
+            evicted_any = False
             if tx.id not in self.transactions:
                 if tx.household_id:
                     hh_txs = [k for k, t in self.transactions.items() if t.household_id == tx.household_id]
@@ -1470,25 +1614,26 @@ class MemoryRepo:
                             hh_txs[0],
                         )
                         hh_txs.remove(rejected_k)
-                        self.transactions.pop(rejected_k, None)
-                        evicted_ids.append(rejected_k)
+                        if self.transactions.pop(rejected_k, None) is not None:
+                            evicted_any = True
                 other_tenant_txs = {
                     k for k, t in self.transactions.items() if t.household_id and t.household_id != tx.household_id
                 }
-                for ev_k, _ in self._evict_oldest_if_full(
+                if self._evict_oldest_if_full(
                     self.transactions, self.MAX_TRANSACTIONS, protected_keys=other_tenant_txs
                 ):
-                    evicted_ids.append(ev_k)
+                    evicted_any = True
                 if len(self.transactions) >= self.MAX_TRANSACTIONS * 2:
-                    for ev_k, _ in self._evict_oldest_if_full(self.transactions, self.MAX_TRANSACTIONS * 2):
-                        evicted_ids.append(ev_k)
+                    if self._evict_oldest_if_full(self.transactions, self.MAX_TRANSACTIONS * 2):
+                        evicted_any = True
+            if evicted_any:
+                self._tx_cache_evicted = True
 
             self.transactions[tx.id] = tx
             dumped = tx.model_dump()
+            # RAM cache eviction MUST NEVER delete persisted accounting transactions from Firestore/SQLite.
             if self._entity_firestore:
                 self._fs_set(self.COL_TRANSACTIONS, tx.id, dumped)
-                for ev_k in evicted_ids:
-                    self._fs_delete(self.COL_TRANSACTIONS, ev_k)
             elif self._firestore_db is not None:
                 self._save_snapshot()
             elif self._persistence_enabled:
@@ -1496,8 +1641,6 @@ class MemoryRepo:
                     "INSERT OR REPLACE INTO transactions (id, household_id, date, status, data) VALUES (?, ?, ?, ?, ?)",
                     (tx.id, tx.household_id, tx.date, tx.status, json.dumps(dumped, ensure_ascii=False)),
                 )
-                for ev_k in evicted_ids:
-                    self._sqlite_execute("DELETE FROM transactions WHERE id = ?", (ev_k,))
             return tx
 
     def delete_transaction(self, tx_id: str) -> bool:

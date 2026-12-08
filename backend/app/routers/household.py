@@ -47,16 +47,10 @@ async def export_household_backup(
 ) -> dict[str, object]:
     hid = str(session.get("hid", ""))
     hh = repo.get_household(hid)
-    all_txs = [
-        t.model_dump()
-        for t in repo.transactions.values()
-        if t.household_id == hid
-    ]
-    locks = {
-        k: v
-        for k, v in repo.locked_periods.items()
-        if k.startswith(f"{hid}:")
-    }
+    active_txs = repo.list_transactions(household_id=hid)
+    rejected_txs = repo.list_transactions(household_id=hid, status="rejected")
+    all_txs = [t.model_dump() for t in active_txs] + [t.model_dump() for t in rejected_txs]
+    locks = repo.list_locked_periods(hid)
     return {
         "household": hh,
         "transactions": all_txs,

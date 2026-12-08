@@ -430,9 +430,15 @@ class TelegramBotService:
         else:
             logger.info("Telegram Bot @%s initialized in Webhook mode.", self._bot_username)
 
-        self._scheduler_task = asyncio.create_task(
-            self._daily_summary_loop(), name="keiki-telegram-daily-summary"
-        )
+        if not settings.is_cloud_run:
+            self._scheduler_task = asyncio.create_task(
+                self._daily_summary_loop(), name="keiki-telegram-daily-summary"
+            )
+        else:
+            logger.info(
+                "Telegram in-process daily summary loop disabled on Cloud Run; "
+                "use Cloud Scheduler -> POST /api/telegram/daily-summary/dispatch."
+            )
 
     async def stop(self) -> None:
         self._running = False
@@ -520,9 +526,9 @@ class TelegramBotService:
             if not chat_id or not hid:
                 continue
             msg, markup = self._build_today_summary(hid, today_str, is_nightly=True)
-            await self.send_message(chat_id, msg, reply_markup=markup)
             link["last_summary_date"] = today_str
             self.repo.save_telegram_link(chat_id, link)
+            await self.send_message(chat_id, msg, reply_markup=markup)
             sent_count += 1
         return sent_count
 

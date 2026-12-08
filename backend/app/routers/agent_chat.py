@@ -497,5 +497,5 @@ async def chat_with_agent(
         hid=hid,
         actor=actor,
         message=payload.message or "",
-        month=payload.month or "2026-11",
+        month=payload.month or None,
     )

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import os
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.app.core.config import settings
+from backend.app.core.config import settings, validate_production_config
 from backend.app.core.errors import ApiError, api_error_handler, unhandled_exception_handler
 from backend.app.core.security import SecurityShieldMiddleware
 from backend.app.routers import (
@@ -28,6 +29,8 @@ from backend.app.services.telegram_bot import telegram_bot_service
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if not os.environ.get("PYTEST_CURRENT_TEST", "").strip():
+        validate_production_config()
     await telegram_bot_service.start()
     try:
         yield
@@ -91,6 +94,12 @@ if STATIC_DIR.exists():
 
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
+        if full_path == "api" or full_path.startswith("api/"):
+            raise ApiError(
+                status_code=404,
+                code="NOT_FOUND",
+                message="Không tìm thấy API endpoint yêu cầu.",
+            )
         base_resolved = STATIC_DIR.resolve()
         candidate = (STATIC_DIR / full_path).resolve()
         if full_path and base_resolved in candidate.parents and candidate.exists() and candidate.is_file():

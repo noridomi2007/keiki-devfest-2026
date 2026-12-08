@@ -130,3 +130,15 @@ class AppConfig(BaseModel):
 
 settings = AppConfig()
 settings.storage_dir.mkdir(parents=True, exist_ok=True)
+
+
+def validate_production_config() -> None:
+    """Fail fast on Cloud Run / production startup if critical secrets are missing."""
+    if not settings.is_cloud_run:
+        return
+    env_sec = os.environ.get("SESSION_SECRET", "").strip()
+    if not env_sec or len(env_sec) < 32:
+        raise RuntimeError(
+            "SESSION_SECRET environment variable must be set (at least 32 characters) "
+            "when running in production / Cloud Run to prevent cross-instance 401 session errors."
+        )
