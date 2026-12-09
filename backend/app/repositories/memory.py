@@ -13,7 +13,7 @@ from typing import Any
 
 from agent.normalize import normalize_text
 from agent.schemas import PricePoint, TaxCodeInfo, Transaction
-from backend.app.core.config import settings
+from backend.app.core.config import settings, vn_month_iso
 from backend.app.core.security import (
     get_household_token_version,
     register_session_persistence_hooks,
@@ -838,7 +838,7 @@ class MemoryRepo:
 
     @staticmethod
     def _current_month() -> str:
-        return datetime.now(timezone.utc).strftime("%Y-%m")
+        return vn_month_iso()
 
     def get_ai_usage(self, household_id: str, month: str | None = None) -> dict[str, int]:
         clean_month = self._extract_month(month) if month else self._current_month()
@@ -1094,6 +1094,14 @@ class MemoryRepo:
         return None
 
     def list_telegram_links(self) -> list[dict[str, Any]]:
+        if self._entity_firestore:
+            try:
+                for snap in self._firestore_db.collection(self.COL_TELEGRAM_LINKS).stream():
+                    data = snap.to_dict() if hasattr(snap, "to_dict") else None
+                    if isinstance(data, dict) and data.get("chat_id"):
+                        self.telegram_links[str(data["chat_id"])] = dict(data)
+            except Exception as exc:
+                logger.warning("Firestore list_telegram_links sync warning: %s", exc)
         return [dict(v) for v in self.telegram_links.values()]
 
     def delete_telegram_link(self, chat_id: str) -> bool:
@@ -1176,6 +1184,23 @@ class MemoryRepo:
             return None
         return self.locked_periods.get(key)
 
+    def list_household_locks(self, household_id: str) -> dict[str, dict[str, Any]]:
+        hid = str(household_id).strip()
+        if not hid:
+            return {}
+        if self._entity_firestore:
+            rows = self._fs_query_eq(self.COL_LOCKED_PERIODS, "household_id", hid)
+            if rows is not None:
+                for row in rows:
+                    m = str(row.get("month") or "")
+                    if m:
+                        self.locked_periods[f"{hid}:{m}"] = dict(row)
+        return {
+            k: dict(v)
+            for k, v in self.locked_periods.items()
+            if k.startswith(f"{hid}:")
+        }
+
     def set_period_lock(
         self,
         household_id: str,
@@ -1188,7 +1213,12 @@ class MemoryRepo:
         with self._lock:
             if locked:
                 now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                info = {"month": clean_month, "locked_at": now_iso, "locked_by": actor}
+                info = {
+                    "household_id": household_id,
+                    "month": clean_month,
+                    "locked_at": now_iso,
+                    "locked_by": actor,
+                }
                 self.locked_periods[key] = info
                 if self._entity_firestore:
                     self._fs_set(self.COL_LOCKED_PERIODS, key, info)
@@ -1210,6 +1240,19 @@ class MemoryRepo:
                 self._sqlite_execute("DELETE FROM locked_periods WHERE lock_key = ?", (key,))
             return {"month": clean_month, "locked": False, "locked_at": None, "locked_by": None}
 
+    @staticmethod
+    def _tokens_match(query_norm: str, candidate_norm: str, min_ratio: float = 0.6) -> bool:
+        if not query_norm or not candidate_norm:
+            return False
+        if query_norm == candidate_norm:
+            return True
+        ws_a = set(query_norm.split())
+        ws_b = set(candidate_norm.split())
+        if not ws_a or not ws_b:
+            return False
+        smaller, larger = (ws_a, ws_b) if len(ws_a) <= len(ws_b) else (ws_b, ws_a)
+        return smaller.issubset(larger) and (len(smaller) / len(larger)) >= min_ratio
+
     # ------------------------------------------------------------------
     # Agent Repository Protocol methods
     # ------------------------------------------------------------------
@@ -1222,6 +1265,7 @@ class MemoryRepo:
         amount_vnd: int = 0,
         sha256: str | None = None,
         doc_kind: str | None = None,
+        tx_type: str | None = None,
         **kwargs,
     ) -> list[Transaction]:
         if self._entity_firestore and household_id:
@@ -1230,6 +1274,7 @@ class MemoryRepo:
                 self._sync_household_documents_from_firestore(household_id)
 
         target_date_str = date_str or kwargs.get("date", "")
+        target_type = tx_type or kwargs.get("type")
         matches: list[Transaction] = []
 
         if sha256:
@@ -1252,6 +1297,8 @@ class MemoryRepo:
 
         for tx in self.transactions.values():
             if tx.household_id != household_id or tx.status == "rejected":
+                continue
+            if target_type and tx.type != target_type:
                 continue
             if tx.amount_vnd != amount_vnd:
                 continue
@@ -1296,7 +1343,7 @@ class MemoryRepo:
         pts: list[PricePoint] = [
             p
             for p in self.price_points
-            if len(p.item_norm) >= 2 and (clean_item in p.item_norm or p.item_norm in clean_item)
+            if len(p.item_norm) >= 2 and self._tokens_match(clean_item, p.item_norm)
         ]
         if household_id:
             for tx in self.transactions.values():
@@ -1308,7 +1355,7 @@ class MemoryRepo:
                     if (
                         len(it_norm) >= 2
                         and it.unit_price_vnd > 0
-                        and (clean_item in it_norm or it_norm in clean_item)
+                        and self._tokens_match(clean_item, it_norm)
                     ):
                         pts.append(
                             PricePoint(
@@ -1323,7 +1370,7 @@ class MemoryRepo:
                 p
                 for p in pts
                 if p.counterparty_norm
-                and (counterparty_norm in p.counterparty_norm or p.counterparty_norm in counterparty_norm)
+                and self._tokens_match(counterparty_norm, p.counterparty_norm, min_ratio=0.5)
             ]
             if len(cp_pts) >= 3:
                 return cp_pts[-limit:]

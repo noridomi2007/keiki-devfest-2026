@@ -11,6 +11,7 @@ from backend.app.core.config import settings
 from backend.app.core.errors import ApiError
 from backend.app.core.security import get_optional_session, require_session
 from backend.app.repositories.memory import repo
+from backend.app.services.realtime import realtime_hub
 from backend.app.services.telegram_bot import telegram_bot_service
 
 router = APIRouter(prefix="/api/telegram", tags=["telegram"])
@@ -167,11 +168,16 @@ async def telegram_connect_action(
     notice = ""
     link_code: dict[str, Any] | None = None
 
-    if action == "generate" and telegram_bot_service.is_configured:
-        link_code = repo.create_telegram_link_code(household_id=hid, owner=owner, ttl_seconds=600)
-        notice = "Đã tạo mã liên kết mới (có hiệu lực trong 10 phút)."
+    if action == "generate":
+        if telegram_bot_service.is_configured:
+            link_code = repo.create_telegram_link_code(household_id=hid, owner=owner, ttl_seconds=600)
+            notice = "Đã tạo mã liên kết mới (có hiệu lực trong 10 phút)."
+        else:
+            notice = "Máy chủ chưa cấu hình TELEGRAM_BOT_TOKEN. Vui lòng thiết lập token bot trong backend/.env để tạo mã liên kết."
     elif action == "unlink":
-        repo.delete_telegram_link_by_household(hid)
+        removed = repo.delete_telegram_link_by_household(hid)
+        if removed:
+            realtime_hub.publish(hid, "telegram_link_changed", {"source": "web", "linked": False})
         notice = "Đã ngắt liên kết Telegram Bot khỏi hộ kinh doanh."
     elif action == "toggle_summary":
         link = repo.get_telegram_link_by_household(hid)
@@ -248,6 +254,8 @@ async def unlink_telegram_account(
 ) -> dict[str, object]:
     hid = str(session.get("hid", ""))
     removed = repo.delete_telegram_link_by_household(hid)
+    if removed:
+        realtime_hub.publish(hid, "telegram_link_changed", {"source": "web", "linked": False})
     return {
         "status": "ok",
         "unlinked": removed,

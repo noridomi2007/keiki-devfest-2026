@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 from fastapi import APIRouter, Depends, Query
+from backend.app.core.config import vn_today_iso
 from backend.app.models import PeriodLockRequest, PeriodLockState, ReportResponse
 from backend.app.repositories.memory import repo
 from backend.app.core.security import require_session
@@ -17,7 +18,7 @@ router = APIRouter(
 @router.get("", response_model=ReportResponse)
 async def get_report(
     period: str = Query("month"),
-    anchor: str = Query("2026-11-12"),
+    anchor: str | None = Query(None),
     session: dict[str, Any] = Depends(require_session),
 ) -> ReportResponse:
     hid = str(session.get("hid", ""))
@@ -25,7 +26,7 @@ async def get_report(
         repo=repo,
         household_id=hid,
         period=period,
-        anchor=anchor,
+        anchor=anchor or vn_today_iso(),
     )
 
 

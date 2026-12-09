@@ -13,6 +13,7 @@ from agent.schemas import (
     TransactionStatus,
     TransactionType,
 )
+from backend.app.core.config import vn_month_iso
 
 
 class DocumentRecord(BaseModel):
@@ -162,8 +163,14 @@ class PasswordChangeRequest(BaseModel):
 
 
 class PeriodLockRequest(BaseModel):
-    month: str = Field(default="2026-11", pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    month: str = Field(default_factory=vn_month_iso, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     reason: str = ""
+
+
+class HouseholdBackupRestoreRequest(BaseModel):
+    household: dict[str, Any] | None = None
+    transactions: list[dict[str, Any]] = Field(default_factory=list, max_length=2500)
+    locked_periods: dict[str, Any] = Field(default_factory=dict)
 
 
 class AgentChatToolCall(BaseModel):
@@ -174,7 +181,8 @@ class AgentChatToolCall(BaseModel):
 
 class AgentChatRequest(BaseModel):
     message: str
-    month: str = Field(default="2026-11", pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    month: str = Field(default_factory=vn_month_iso, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    history: list[dict[str, str]] | None = None
 
 
 class AgentChatResponse(BaseModel):
@@ -186,4 +194,4 @@ class AgentChatResponse(BaseModel):
 
 class ApiKeyUpdateRequest(BaseModel):
     gemini_api_key: str
-    gemini_model: str = "gemini-3.1-flash-lite"
+    gemini_model: str = "gemini-3.5-flash-lite"

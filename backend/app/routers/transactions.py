@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from agent.schemas import AuditLogEntry, ExtractionResult, Transaction
 from agent.tools.category import classify_category_and_tax
+from agent.tools.validate_totals import validate_totals
 from backend.app.core.errors import ApiError
 from backend.app.models import (
     ConfirmRequest,
@@ -17,6 +18,7 @@ from backend.app.models import (
 )
 from backend.app.repositories import repo
 from backend.app.core.security import require_session, sanitize_prompt_input, validate_safe_id
+from backend.app.services.realtime import realtime_hub
 
 _UNRESOLVED_ORIGINAL_WARNINGS = {"PRICE_ANOMALY", "TOTAL_MISMATCH", "TAX_CODE_NOT_FOUND"}
 
@@ -141,7 +143,20 @@ async def create_manual_transaction(
         created_at=now_iso,
         updated_at=now_iso,
     )
-    return repo.save_transaction(tx)
+    saved = repo.save_transaction(tx)
+    realtime_hub.publish(
+        hid,
+        "transaction_created",
+        {
+            "source": "web",
+            "transaction_id": saved.id,
+            "counterparty": saved.counterparty or "Giao dịch mới",
+            "amount_vnd": saved.amount_vnd,
+            "tx_type": saved.type,
+            "status": saved.status,
+        },
+    )
+    return saved
 
 
 @router.patch("/{tx_id}", response_model=Transaction)
@@ -194,10 +209,33 @@ async def patch_transaction(
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     updates["updated_at"] = now_iso
+    if "amount_vnd" in updates or "items" in updates:
+        final_amount = int(updates.get("amount_vnd") or tx.amount_vnd)
+        final_items = updates["items"] if "items" in updates and updates["items"] is not None else tx.items
+        rechecked = validate_totals(ExtractionResult(amount_vnd=final_amount, items=final_items))
+        kept_warnings = [w for w in tx.warnings if w.code != "TOTAL_MISMATCH"]
+        if rechecked:
+            kept_warnings.extend(rechecked)
+        updates["warnings"] = kept_warnings
+        if not kept_warnings and "clarification_question" not in updates:
+            updates["clarification_question"] = None
     if changes:
         updates["audit_log"] = _append_audit(tx, "edited", actor, "Cập nhật: " + "; ".join(changes), now_iso)
     updated_tx = tx.model_copy(update=updates)
-    return repo.save_transaction(updated_tx)
+    saved = repo.save_transaction(updated_tx)
+    realtime_hub.publish(
+        hid,
+        "transaction_updated",
+        {
+            "source": "web",
+            "action": "edited",
+            "transaction_id": saved.id,
+            "counterparty": saved.counterparty or "Giao dịch",
+            "amount_vnd": saved.amount_vnd,
+            "status": saved.status,
+        },
+    )
+    return saved
 
 
 @router.delete("/{tx_id}", status_code=204)
@@ -225,6 +263,18 @@ async def delete_transaction(
         }
     )
     repo.save_transaction(soft_deleted)
+    realtime_hub.publish(
+        hid,
+        "transaction_updated",
+        {
+            "source": "web",
+            "action": "deleted",
+            "transaction_id": soft_deleted.id,
+            "counterparty": soft_deleted.counterparty or "Giao dịch",
+            "amount_vnd": soft_deleted.amount_vnd,
+            "status": soft_deleted.status,
+        },
+    )
     return Response(status_code=204)
 
 
@@ -288,6 +338,18 @@ async def confirm_transaction(
                 }
             )
             repo.save_transaction(rejected_dup)
+            realtime_hub.publish(
+                hid,
+                "transaction_updated",
+                {
+                    "source": "web",
+                    "action": "merged",
+                    "transaction_id": updated_orig.id,
+                    "counterparty": updated_orig.counterparty or "Giao dịch",
+                    "amount_vnd": updated_orig.amount_vnd,
+                    "status": updated_orig.status,
+                },
+            )
             return updated_orig
 
     confirmed_tx = tx.model_copy(
@@ -304,7 +366,20 @@ async def confirm_transaction(
             "updated_at": now_iso,
         }
     )
-    return repo.save_transaction(confirmed_tx)
+    saved = repo.save_transaction(confirmed_tx)
+    realtime_hub.publish(
+        hid,
+        "transaction_updated",
+        {
+            "source": "web",
+            "action": "confirmed",
+            "transaction_id": saved.id,
+            "counterparty": saved.counterparty or "Giao dịch",
+            "amount_vnd": saved.amount_vnd,
+            "status": saved.status,
+        },
+    )
+    return saved
 
 
 @router.post("/{tx_id}/reject", response_model=Transaction)
@@ -333,7 +408,20 @@ async def reject_transaction(
             "updated_at": now_iso,
         }
     )
-    return repo.save_transaction(rejected_tx)
+    saved = repo.save_transaction(rejected_tx)
+    realtime_hub.publish(
+        hid,
+        "transaction_updated",
+        {
+            "source": "web",
+            "action": "rejected",
+            "transaction_id": saved.id,
+            "counterparty": saved.counterparty or "Giao dịch",
+            "amount_vnd": saved.amount_vnd,
+            "status": saved.status,
+        },
+    )
+    return saved
 
 
 @router.post("/{tx_id}/restore", response_model=Transaction)
@@ -372,4 +460,17 @@ async def restore_transaction(
             "updated_at": now_iso,
         }
     )
-    return repo.save_transaction(restored_tx)
+    saved = repo.save_transaction(restored_tx)
+    realtime_hub.publish(
+        hid,
+        "transaction_updated",
+        {
+            "source": "web",
+            "action": "restored",
+            "transaction_id": saved.id,
+            "counterparty": saved.counterparty or "Giao dịch",
+            "amount_vnd": saved.amount_vnd,
+            "status": saved.status,
+        },
+    )
+    return saved

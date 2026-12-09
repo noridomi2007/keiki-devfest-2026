@@ -90,7 +90,9 @@ async def health_check() -> dict[str, object]:
 
 STATIC_DIR = Path(__file__).resolve().parent.parent.parent / "static"
 if STATIC_DIR.exists():
-    app.mount("/assets", StaticFiles(directory=str(STATIC_DIR / "assets")), name="assets")
+    assets_dir = STATIC_DIR / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
@@ -98,4 +100,7 @@ if STATIC_DIR.exists():
         candidate = (STATIC_DIR / full_path).resolve()
         if full_path and base_resolved in candidate.parents and candidate.exists() and candidate.is_file():
             return FileResponse(str(candidate))
-        return FileResponse(str(STATIC_DIR / "index.html"))
+        index_path = STATIC_DIR / "index.html"
+        if index_path.is_file():
+            return FileResponse(str(index_path))
+        return {"service": "keiki", "status": "ok", "detail": "Frontend build missing static/index.html"}

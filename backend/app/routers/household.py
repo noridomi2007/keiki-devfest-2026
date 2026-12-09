@@ -4,8 +4,10 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
-from backend.app.core.security import require_session
-from backend.app.models import HouseholdProfileUpdateRequest
+from agent.schemas import Transaction
+from backend.app.core.errors import ApiError
+from backend.app.core.security import require_session, sanitize_prompt_input
+from backend.app.models import HouseholdBackupRestoreRequest, HouseholdProfileUpdateRequest
 from backend.app.repositories import repo
 from backend.app.services.realtime import realtime_hub
 
@@ -49,20 +51,104 @@ async def export_household_backup(
 ) -> dict[str, object]:
     hid = str(session.get("hid", ""))
     hh = repo.get_household(hid)
+    active_txs = repo.list_transactions(household_id=hid)
+    rejected_txs = repo.list_transactions(household_id=hid, status="rejected")
+    by_id: dict[str, Transaction] = {}
+    for t in active_txs + rejected_txs:
+        by_id[t.id] = t
     all_txs = [
         t.model_dump()
-        for t in repo.transactions.values()
-        if t.household_id == hid
+        for t in sorted(by_id.values(), key=lambda x: (x.date, x.created_at), reverse=True)
     ]
-    locks = {
-        k: v
-        for k, v in repo.locked_periods.items()
-        if k.startswith(f"{hid}:")
-    }
+    locks = repo.list_household_locks(hid)
     return {
         "household": hh,
         "transactions": all_txs,
         "locked_periods": locks,
+    }
+
+
+@router.post("/restore")
+async def restore_household_backup(
+    payload: HouseholdBackupRestoreRequest,
+    session: dict[str, Any] = Depends(require_session),
+) -> dict[str, object]:
+    """Restore transactions, period locks, and safe profile fields from a previously exported JSON backup."""
+    import re
+
+    hid = str(session.get("hid", ""))
+    actor = str(session.get("owner") or "Chủ hộ")
+    if not hid:
+        raise ApiError(status_code=401, code="UNAUTHORIZED", message="Phiên đăng nhập không hợp lệ.")
+
+    restored_txs = 0
+    for raw_tx in payload.transactions:
+        if not isinstance(raw_tx, dict):
+            continue
+        tx_copy = dict(raw_tx)
+        tx_copy["household_id"] = hid
+        if not tx_copy.get("id") or not re.match(r"^[a-zA-Z0-9_\-]{1,80}$", str(tx_copy["id"])):
+            continue
+        try:
+            tx = Transaction.model_validate(tx_copy)
+        except Exception:
+            continue
+        repo.save_transaction(tx)
+        restored_txs += 1
+
+    restored_locks = 0
+    for raw_key, lock_val in payload.locked_periods.items():
+        if not isinstance(lock_val, dict):
+            continue
+        candidate_month = str(lock_val.get("month") or "").strip()
+        if not candidate_month and ":" in str(raw_key):
+            candidate_month = str(raw_key).split(":", 1)[1].strip()
+        elif not candidate_month:
+            candidate_month = str(raw_key).strip()
+        if re.match(r"^\d{4}-(0[1-9]|1[0-2])$", candidate_month):
+            repo.set_period_lock(
+                hid,
+                candidate_month,
+                locked=True,
+                actor=sanitize_prompt_input(str(lock_val.get("locked_by") or actor), max_len=80) or actor,
+            )
+            restored_locks += 1
+
+    if isinstance(payload.household, dict):
+        existing = dict(repo.get_household(hid) or {})
+        hh_in = payload.household
+        rev_tier = str(hh_in.get("revenue_tier") or existing.get("revenue_tier") or "500m_to_3b")
+        if rev_tier not in ("under_500m", "500m_to_3b", "over_3b"):
+            rev_tier = str(existing.get("revenue_tier") or "500m_to_3b")
+        tax_method = str(hh_in.get("tax_method") or existing.get("tax_method") or "percentage_revenue")
+        if tax_method not in ("percentage_revenue", "net_income"):
+            tax_method = str(existing.get("tax_method") or "percentage_revenue")
+        safe_updated = {
+            **existing,
+            "id": hid,
+            "name": sanitize_prompt_input(str(hh_in.get("name") or ""), max_len=120) or existing.get("name", "Hộ kinh doanh cá thể"),
+            "owner": sanitize_prompt_input(str(hh_in.get("owner") or ""), max_len=120) or existing.get("owner", "Chủ hộ kinh doanh"),
+            "tax_code": sanitize_prompt_input(str(hh_in.get("tax_code") if hh_in.get("tax_code") is not None else existing.get("tax_code", "")), max_len=30),
+            "address": sanitize_prompt_input(str(hh_in.get("address") if hh_in.get("address") is not None else existing.get("address", "")), max_len=240),
+            "business_sector": sanitize_prompt_input(str(hh_in.get("business_sector") or ""), max_len=120) or existing.get("business_sector", "Thương mại & Dịch vụ tổng hợp"),
+            "revenue_tier": rev_tier,
+            "tax_method": tax_method,
+        }
+        repo.save_household(hid, safe_updated)
+
+    if restored_txs or restored_locks:
+        realtime_hub.publish(
+            hid,
+            "transaction_updated",
+            {"source": "web", "action": "restored_backup", "counterparty": f"Khôi phục {restored_txs} bút toán"},
+        )
+
+    return {
+        "status": "ok",
+        "restored_transactions": restored_txs,
+        "restored_locks": restored_locks,
+        "household": repo.get_household(hid),
+        "message": f"Đã khôi phục {restored_txs} bút toán và {restored_locks} kỳ khóa sổ từ bản sao lưu JSON.",
     }
 
 

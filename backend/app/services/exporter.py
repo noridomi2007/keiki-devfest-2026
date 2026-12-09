@@ -9,6 +9,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from backend.app.core.config import vn_month_iso
 from backend.app.repositories.memory import MemoryRepo
 from backend.app.core.security import sanitize_spreadsheet_cell
 from backend.app.services.storage import storage_service
@@ -81,8 +82,9 @@ def _write_tt152_header(
     ws["A3"].font = title_font
 
 
-def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id: str = "") -> bytes:
+def generate_tt152_excel(repo: MemoryRepo, month: str | None = None, household_id: str = "") -> bytes:
     """Generate full Circular 152/2025/TT-BTC Excel workbook (S2a/S1a, S2c, S2d, S2e, HoSoVayVon)."""
+    month = month or vn_month_iso()
     date_from, date_to = _month_bounds(month)
     txs = [
         t
@@ -284,7 +286,7 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
                 sanitize_spreadsheet_cell(t.id),
                 sanitize_spreadsheet_cell(t.counterparty or ""),
                 sanitize_spreadsheet_cell(item.name),
-                "Đơn vị",
+                sanitize_spreadsheet_cell(getattr(item, "unit", None) or "Đơn vị"),
                 item.unit_price_vnd,
                 item.quantity if is_in else 0,
                 item.line_total_vnd if is_in else 0,
@@ -391,8 +393,9 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
     return buf.getvalue()
 
 
-def generate_export_zip(repo: MemoryRepo, month: str = "2026-11", household_id: str = "") -> bytes:
+def generate_export_zip(repo: MemoryRepo, month: str | None = None, household_id: str = "") -> bytes:
     """Create a .zip containing the TT152 Excel workbook, all original evidence images, and an index CSV."""
+    month = month or vn_month_iso()
     xlsx_bytes = generate_tt152_excel(repo=repo, month=month, household_id=household_id)
     date_from, date_to = _month_bounds(month)
     txs = [
@@ -419,9 +422,12 @@ def generate_export_zip(repo: MemoryRepo, month: str = "2026-11", household_id: 
                 if doc and doc.household_id == household_id:
                     ext = Path(doc.storage_path).suffix or ".svg"
                     arc_name = f"chung_tu/{t.date}_{t.id}_{did}{ext}"
-                    raw_bytes = storage_service.read_bytes(doc.storage_path, doc.preset_hint)
-                    zf.writestr(arc_name, raw_bytes)
-                    saved_files.append(arc_name)
+                    try:
+                        raw_bytes = storage_service.read_bytes(doc.storage_path, doc.preset_hint)
+                        zf.writestr(arc_name, raw_bytes)
+                        saved_files.append(arc_name)
+                    except Exception:
+                        saved_files.append(f"[Thiếu tệp gốc: {did}]")
             writer.writerow([
                 sanitize_spreadsheet_cell(t.id),
                 sanitize_spreadsheet_cell(t.date),

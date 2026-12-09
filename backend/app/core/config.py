@@ -1,19 +1,35 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import os
 import secrets
 from pathlib import Path
 from pydantic import BaseModel
 
+VN_TZ = timezone(timedelta(hours=7))
+
+
+def vn_now() -> datetime:
+    """Return current datetime in Vietnam timezone (UTC+7)."""
+    return datetime.now(VN_TZ)
+
+
+def vn_today_iso() -> str:
+    """Return today's ISO date string in Vietnam timezone (UTC+7)."""
+    return vn_now().strftime("%Y-%m-%d")
+
+
+def vn_month_iso() -> str:
+    """Return current accounting month YYYY-MM in Vietnam timezone (UTC+7)."""
+    return vn_now().strftime("%Y-%m")
+
 
 def _load_local_dotenv() -> None:
     """Load local .env file (if present) without overriding existing OS / Cloud Run env vars."""
-    backend_dir = Path(__file__).resolve().parent.parent.parent
-    repo_app_dir = backend_dir.parent
-    repo_root_dir = repo_app_dir.parent
+    backend_dir = Path(__file__).resolve().parents[2]
+    repo_root_dir = Path(__file__).resolve().parents[3]
     candidates = [
         backend_dir / ".env",
-        repo_app_dir / ".env",
         repo_root_dir / ".env",
     ]
     for env_path in candidates:

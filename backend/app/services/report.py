@@ -7,7 +7,7 @@ import re
 import statistics
 from agent.normalize import normalize_text
 from agent.report import summarize_report
-from backend.app.core.config import settings
+from backend.app.core.config import settings, vn_today_iso
 from backend.app.models import (
     LoanReadinessSummary,
     PeriodLockState,
@@ -37,12 +37,12 @@ VAT_ONLY_RATES: dict[str, float] = {
 }
 
 
-def _resolve_period_bounds(period: str, anchor: str) -> tuple[str, str, str]:
+def _resolve_period_bounds(period: str, anchor: str | None) -> tuple[str, str, str]:
     """Return (date_from, date_to, month_prefix) using valid calendar boundaries."""
     try:
         ref = date.fromisoformat((anchor or "")[:10])
     except ValueError:
-        ref = date(2026, 11, 12)
+        ref = date.fromisoformat(vn_today_iso())
     month_prefix = f"{ref.year:04d}-{ref.month:02d}"
     last_day = calendar.monthrange(ref.year, ref.month)[1]
 
@@ -69,10 +69,11 @@ async def build_report(
     repo: MemoryRepo,
     household_id: str = "",
     period: str = "month",
-    anchor: str = "2026-11-12",
+    anchor: str | None = None,
+    include_ai_summary: bool = True,
 ) -> ReportResponse:
     """Compute financial totals, Circular 152/2025/TT-BTC tax estimates, and Bank Loan Readiness."""
-    date_from, date_to, month_prefix = _resolve_period_bounds(period, anchor)
+    date_from, date_to, month_prefix = _resolve_period_bounds(period, anchor or vn_today_iso())
 
     all_tx = repo.list_transactions(household_id=household_id, date_from=date_from, date_to=date_to)
     recorded_tx = [t for t in all_tx if t.status == "recorded"]
@@ -320,16 +321,18 @@ async def build_report(
         locked_by=lock_info.get("locked_by") if lock_info else None,
     )
 
-    summary_text = await summarize_report(
-        numbers={
-            "period": {"from": date_from, "to": date_to},
-            "totals": totals,
-            "loan_readiness": loan_readiness.model_dump(),
-            "pending_review": len(pending_tx),
-        },
-        gemini_api_key=settings.gemini_api_key or None,
-        model=settings.gemini_model,
-    )
+    summary_text: str | None = None
+    if include_ai_summary:
+        summary_text = await summarize_report(
+            numbers={
+                "period": {"from": date_from, "to": date_to},
+                "totals": totals,
+                "loan_readiness": loan_readiness.model_dump(),
+                "pending_review": len(pending_tx),
+            },
+            gemini_api_key=settings.gemini_api_key or None,
+            model=settings.gemini_model,
+        )
 
     return ReportResponse(
         period={"from": date_from, "to": date_to},

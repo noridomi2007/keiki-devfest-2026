@@ -7,7 +7,7 @@ from typing import Any, AsyncIterator
 
 from agent.api import process_document
 from agent.schemas import AgentContext, AgentSettings, DocumentRef, Transaction
-from backend.app.core.config import settings
+from backend.app.core.config import settings, vn_today_iso
 from backend.app.models import JobEventRecord, JobRecord
 from backend.app.repositories.memory import MemoryRepo, repo
 from backend.app.services.realtime import realtime_hub
@@ -72,6 +72,7 @@ class JobRunner:
             settings=AgentSettings(
                 gemini_api_key=settings.gemini_api_key or None,
                 gemini_model=settings.gemini_model,
+                reference_date=vn_today_iso(),
             ),
         )
 

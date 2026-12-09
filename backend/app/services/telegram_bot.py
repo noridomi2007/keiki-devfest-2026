@@ -1578,11 +1578,19 @@ class TelegramBotService:
 
         old_amount = tx.amount_vnd
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        from agent.schemas import ExtractionResult as _ExtRes
+        from agent.tools.validate_totals import validate_totals as _recheck_totals
+
+        rechecked_mismatch = _recheck_totals(_ExtRes(amount_vnd=new_amount, items=tx.items))
+        cleaned_warnings = [w for w in tx.warnings if w.code != "TOTAL_MISMATCH"]
+        if rechecked_mismatch:
+            cleaned_warnings.extend(rechecked_mismatch)
         updated = tx.model_copy(
             update={
                 "amount_vnd": new_amount,
                 "status": "recorded",
                 "clarification_question": None,
+                "warnings": cleaned_warnings,
                 "audit_log": [
                     *tx.audit_log,
                     AuditLogEntry(
@@ -1682,7 +1690,13 @@ class TelegramBotService:
         return "\n".join(lines), {"inline_keyboard": buttons}
 
     async def _build_month_report(self, hid: str, month_str: str) -> tuple[str, dict[str, Any]]:
-        rep = await build_report(repo=self.repo, household_id=hid, period="month", anchor=f"{month_str}-12")
+        rep = await build_report(
+            repo=self.repo,
+            household_id=hid,
+            period="month",
+            anchor=f"{month_str}-12",
+            include_ai_summary=False,
+        )
         totals = rep.totals
         hh = self.repo.get_household(hid) or {}
         shop_name = hh.get("name") or "Hộ kinh doanh"
@@ -1824,7 +1838,13 @@ class TelegramBotService:
         if not link:
             return
         try:
-            rep = await build_report(repo=self.repo, household_id=hid, period="month", anchor=f"{month_str}-12")
+            rep = await build_report(
+                repo=self.repo,
+                household_id=hid,
+                period="month",
+                anchor=f"{month_str}-12",
+                include_ai_summary=False,
+            )
         except Exception:
             return
         th = rep.tax_threshold
