@@ -13,8 +13,8 @@ DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 MAX_GEMINI_API_KEYS = 10
 FALLBACK_GEMINI_MODELS = (
     "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
     "gemini-3.6-flash",
+    "gemini-3.8-flash",
     "gemini-3.1-flash-lite",
 )
 _DEPRECATED_MODEL_ALIASES = {
@@ -24,8 +24,8 @@ _DEPRECATED_MODEL_ALIASES = {
     "models/gemini-2.5-flash": DEFAULT_GEMINI_MODEL,
     "gemini-2.5-flash-lite": DEFAULT_GEMINI_MODEL,
     "models/gemini-2.5-flash-lite": DEFAULT_GEMINI_MODEL,
-    "gemini-3.8-flash": DEFAULT_GEMINI_MODEL,
-    "models/gemini-3.8-flash": DEFAULT_GEMINI_MODEL,
+    "gemini-3.5-flash": "gemini-3.6-flash",
+    "models/gemini-3.5-flash": "gemini-3.6-flash",
 }
 
 _POOL_LOCK = threading.Lock()
@@ -126,6 +126,9 @@ def build_candidate_models(explicit_model: str | None = None) -> list[str]:
     return list(dict.fromkeys([primary, *FALLBACK_GEMINI_MODELS]))
 
 
+get_candidate_models = build_candidate_models
+
+
 def create_gemini_client(api_key: str) -> Any:
     """
     Create a configured google-genai Client supporting both:
@@ -154,16 +157,53 @@ def _classify_key_error(raw_err: str) -> tuple[bool, float]:
     return False, 0.0
 
 
+def _is_non_retryable_client_error(raw_err: str) -> bool:
+    """Return True for caller/payload errors (400 malformed input, oversized payload, bad MIME) that should fail fast."""
+    upper = raw_err.upper()
+    if any(tok in upper for tok in ("INVALID_ARGUMENT", "REQUEST_ENTITY_TOO_LARGE", "UNSUPPORTED_MIME", "MALFORMED")):
+        return True
+    if "400" in upper and not any(tok in upper for tok in ("MODEL", "NOT_FOUND", "404", "TEMPERATURE", "TOP_P", "TOP_K")):
+        return True
+    return False
+
+
+def _strip_temperature_from_config(config: Any) -> Any:
+    if config is None or getattr(config, "temperature", None) is None:
+        return None
+    copy_fn = getattr(config, "model_copy", None)
+    if callable(copy_fn):
+        return copy_fn(update={"temperature": None})
+    try:
+        import copy as _copy
+
+        cloned = _copy.copy(config)
+        setattr(cloned, "temperature", None)
+        return cloned
+    except Exception:
+        return None
+
+
+_OPERATION_ERROR_MESSAGES: dict[str, str] = {
+    "vision": "Không thể đọc chứng từ tự động qua Google Gemini Vision. Vui lòng kiểm tra độ rõ của ảnh hoặc thử lại.",
+    "voice": "Không thể giải mã tệp âm thanh tự động qua Google Gemini Audio. Vui lòng nói rõ hơn hoặc dùng nhập lệnh chữ.",
+    "chat": "Không thể tổng hợp phản hồi qua Google Gemini AI lúc này. Vui lòng thử lại sau ít giây.",
+    "report": "Không thể tạo nhận xét báo cáo qua Google Gemini AI lúc này. Hệ thống đã hiển thị tóm tắt tự động.",
+}
+
+MAX_FAILOVER_ATTEMPTS = 8
+
+
 async def generate_content_with_failover(
     *,
     contents: Any,
     config: Any = None,
     explicit_key: str | None = None,
     explicit_model: str | None = None,
+    operation: str = "vision",
 ) -> tuple[Any, str, int]:
     """
-    Execute client.models.generate_content with automatic multi-key failover (up to 10 keys)
-    and automatic model fallback.
+    Execute client.models.generate_content with automatic multi-key failover (up to 10 keys),
+    automatic model fallback, temperature parameter fallback, and fast-fail for non-retryable 400 errors.
     Returns (response, model_used, key_slot_1based).
     """
     all_keys = resolve_gemini_api_keys(explicit_key)
@@ -176,13 +216,21 @@ async def generate_content_with_failover(
     candidate_models = build_candidate_models(explicit_model)
     attempt_errors: list[str] = []
     last_exc: Exception | None = None
+    attempts_made = 0
+    abort_failover = False
 
     for api_key in keys:
+        if abort_failover or attempts_made >= MAX_FAILOVER_ATTEMPTS:
+            break
         key_slot = (all_keys.index(api_key) + 1) if api_key in all_keys else 1
         client = create_gemini_client(api_key)
         key_failed_all_models = True
 
         for model_name in candidate_models:
+            if abort_failover or attempts_made >= MAX_FAILOVER_ATTEMPTS:
+                key_failed_all_models = False
+                break
+            attempts_made += 1
             try:
                 kwargs: dict[str, Any] = {"model": model_name, "contents": contents}
                 if config is not None:
@@ -193,6 +241,22 @@ async def generate_content_with_failover(
             except Exception as exc:
                 last_exc = exc
                 raw_err = str(exc)
+                if "TEMPERATURE" in raw_err.upper():
+                    stripped_cfg = _strip_temperature_from_config(config)
+                    if stripped_cfg is not None:
+                        try:
+                            resp = await asyncio.to_thread(
+                                client.models.generate_content,
+                                model=model_name,
+                                contents=contents,
+                                config=stripped_cfg,
+                            )
+                            mark_gemini_key_healthy(api_key)
+                            return resp, model_name, key_slot
+                        except Exception as exc2:
+                            last_exc = exc2
+                            raw_err = str(exc2)
+
                 attempt_errors.append(f"key#{key_slot}/{model_name}: {raw_err}")
                 switch_key, cooldown_sec = _classify_key_error(raw_err)
                 if switch_key:
@@ -207,6 +271,19 @@ async def generate_content_with_failover(
                     )
                     key_failed_all_models = False
                     break
+
+                if _is_non_retryable_client_error(raw_err):
+                    logger.warning(
+                        "Gemini non-retryable client error on key #%d/%d %s -> failing fast: %s",
+                        key_slot,
+                        len(all_keys),
+                        model_name,
+                        raw_err[:180],
+                    )
+                    key_failed_all_models = False
+                    abort_failover = True
+                    break
+
                 logger.warning(
                     "Gemini model %s failed on key #%d/%d: %s",
                     model_name,
@@ -215,16 +292,16 @@ async def generate_content_with_failover(
                     raw_err[:180],
                 )
 
-        if key_failed_all_models:
+        if key_failed_all_models and not abort_failover:
             mark_gemini_key_cooldown(api_key, 20.0)
 
     combined = " | ".join(attempt_errors)
-    if "403" in combined or "PERMISSION_DENIED" in combined or "API_KEY_INVALID" in combined:
+    if any(tok in combined.upper() for tok in ("403", "PERMISSION_DENIED", "API_KEY_INVALID", "API KEY NOT VALID")):
         friendly = f"Tất cả {len(keys)} khóa Google Gemini API đều chưa hợp lệ hoặc chưa được cấp quyền (403)."
-    elif "429" in combined or "RESOURCE_EXHAUSTED" in combined or "QUOTA" in combined:
+    elif any(tok in combined.upper() for tok in ("429", "RESOURCE_EXHAUSTED", "QUOTA", "RATE_LIMIT")):
         friendly = f"Tất cả {len(keys)} khóa Google Gemini API đều đang hết hạn mức gọi (429). Vui lòng thử lại sau ít phút."
-    elif "503" in combined or "504" in combined or "UNAVAILABLE" in combined or "Timeout" in combined:
+    elif any(tok in combined.upper() for tok in ("503", "504", "UNAVAILABLE", "TIMEOUT")):
         friendly = "Máy chủ Google Gemini đang quá tải tạm thời trên toàn bộ khóa API (503). Vui lòng thử lại sau ít giây."
     else:
-        friendly = "Không thể đọc chứng từ tự động qua Google Gemini Vision. Vui lòng kiểm tra độ rõ của ảnh hoặc thử lại."
+        friendly = _OPERATION_ERROR_MESSAGES.get(operation, _OPERATION_ERROR_MESSAGES["vision"])
     raise RuntimeError(friendly) from last_exc

@@ -16,6 +16,75 @@ from agent.schemas import (
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
+_SPOKEN_NUM_MAP: dict[str, int] = {
+    "một": 1,
+    "hai": 2,
+    "ba": 3,
+    "bốn": 4,
+    "tư": 4,
+    "năm": 5,
+    "lăm": 5,
+    "sáu": 6,
+    "bảy": 7,
+    "tám": 8,
+    "chín": 9,
+    "mười": 10,
+    "chục": 10,
+    "mười một": 11,
+    "mười hai": 12,
+    "mười lăm": 15,
+    "hai mươi": 20,
+    "hai chục": 20,
+    "ba mươi": 30,
+    "năm mươi": 50,
+}
+
+_UNIT_CANONICAL: dict[str, str] = {
+    "ký": "kg",
+    "kí": "kg",
+    "ki lô": "kg",
+    "kilo": "kg",
+}
+
+_GENERIC_UNITS_PATTERN = (
+    r"(?:tô|ly|kg|ký|kí|ki\s*lô|kilo|thùng|gói|cái|chiếc|suất|phần|ổ|bao|hộp|lon|lốc|bịch|túi|két)"
+)
+_NUM_WORDS_PATTERN = "|".join(sorted((re.escape(k) for k in _SPOKEN_NUM_MAP), key=len, reverse=True))
+
+
+def _extract_spoken_quantity_and_unit(transcript: str) -> tuple[int, str | None, bool]:
+    """Extract dynamic quantity, unit (ĐVT), and unit-price intent from Vietnamese voice text."""
+    low = transcript.lower()
+    is_unit_price = bool(
+        re.search(
+            rf"/\s*(?:{_GENERIC_UNITS_PATTERN}|chai)\b|(?:đơn giá|mỗi\s+(?:{_GENERIC_UNITS_PATTERN}|chai))\b",
+            low,
+        )
+    )
+
+    m_generic = re.search(
+        rf"(?<!\d)(\d+|{_NUM_WORDS_PATTERN})\s*({_GENERIC_UNITS_PATTERN})(?=$|[\s,.;:!?/()])",
+        low,
+    )
+    if m_generic:
+        raw_qty = m_generic.group(1).strip()
+        raw_unit = re.sub(r"\s+", " ", m_generic.group(2).strip())
+        qty = int(raw_qty) if raw_qty.isdigit() else _SPOKEN_NUM_MAP.get(raw_qty, 1)
+        unit = _UNIT_CANONICAL.get(raw_unit, raw_unit)
+        return max(qty, 1), unit, is_unit_price
+
+    # Only treat "chai" as bottle unit when followed by beverage/goods words (never "2 chai" money slang)
+    m_chai = re.search(
+        rf"(?<!\d)(\d+|{_NUM_WORDS_PATTERN})\s*(chai)\s+(?:bia|nước|dầu|mắm|tương|rượu|sữa|trà)\b",
+        low,
+    )
+    if m_chai:
+        raw_qty = m_chai.group(1).strip()
+        qty = int(raw_qty) if raw_qty.isdigit() else _SPOKEN_NUM_MAP.get(raw_qty, 1)
+        return max(qty, 1), "chai", is_unit_price
+
+    return 1, None, False
+
 
 def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = None) -> ExtractionResult:
     """Parse Vietnamese voice transcript for SMEs and household businesses into structured ExtractionResult."""
@@ -47,7 +116,14 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
             clarification_question="Cô/chú ơi, Keiki chưa nghe rõ số tiền trong câu nói vừa rồi. Cô/chú xác nhận giúp số tiền giao dịch là bao nhiêu ạ?",
         )
 
-    amount = parsed_amount
+    qty, detected_unit, is_unit_price = _extract_spoken_quantity_and_unit(transcript)
+    if is_unit_price and qty > 1:
+        unit_price = parsed_amount
+        amount = parsed_amount * qty
+    else:
+        amount = parsed_amount
+        unit_price = amount // max(qty, 1)
+
     items: list[Item] = []
     counterparty = (
         "Khách hàng mua lẻ & doanh nghiệp"
@@ -63,15 +139,27 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
         None,
     )
 
-    if matched_dialect_item:
+    if any(k in norm for k in ["cho thue mat bang", "cho thue nha", "thue mat bang", "cho thue tai san", "cho thue kho", "cho thue kiot"]):
+        items.append(
+            Item(
+                name="Cho thuê mặt bằng / tài sản",
+                unit=detected_unit or "tháng",
+                quantity=qty,
+                unit_price_vnd=unit_price,
+                line_total_vnd=amount,
+            )
+        )
+        counterparty = "Khách thuê mặt bằng / tài sản" if tx_type == "revenue" else "Chủ cho thuê mặt bằng"
+        category = "dich_vu" if tx_type == "revenue" else "chi_phi_van_hanh"
+        tax_group = "cho_thue_tai_san" if tx_type == "revenue" else "khong_tinh_thue"
+    elif matched_dialect_item:
         item_raw_name, meta = matched_dialect_item
-        qty = 20 if ("hai muoi" in norm or "20" in norm) else 1
-        unit = amount // max(qty, 1)
         items.append(
             Item(
                 name=item_raw_name.title(),
+                unit=detected_unit or "Đơn vị",
                 quantity=qty,
-                unit_price_vnd=unit,
+                unit_price_vnd=unit_price,
                 line_total_vnd=amount,
             )
         )
@@ -84,30 +172,30 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
         elif tx_type == "expense":
             tax_group = "khong_tinh_thue"
         counterparty = (
-            "Khách ăn uống tại quán" if category == "an_uong" else "Khách hàng mua hàng trực tiếp"
+            "Nhà cung cấp nguyên liệu"
+            if tx_type == "expense"
+            else ("Khách ăn uống tại quán" if category == "an_uong" else "Khách hàng mua hàng trực tiếp")
         )
     elif re.search(r"(?:^|\s)(?:mi quang|bun bo|to mi|to bun|ca phe|nuoc mia)(?:\s|$)", norm) or re.search(r"\b\d+\s+to\b", norm):
-        qty = 20 if ("hai muoi" in norm or "20" in norm) else 1
-        unit = amount // max(qty, 1)
         items.append(
             Item(
                 name="Mì Quảng" if "mi quang" in norm or "to" in norm else "Đồ uống / Ăn uống",
+                unit=detected_unit or ("tô" if "to" in low else "Đơn vị"),
                 quantity=qty,
-                unit_price_vnd=unit,
+                unit_price_vnd=unit_price,
                 line_total_vnd=amount,
             )
         )
         counterparty = "Khách ăn sáng tại quán (Đà Nẵng)"
         category = "an_uong"
-        tax_group = "san_xuat_van_tai_an_uong"
+        tax_group = "san_xuat_van_tai_an_uong" if tx_type == "revenue" else "khong_tinh_thue"
     elif "don hang" in norm or "ban le" in norm or "tap hoa" in norm:
-        qty = 20 if ("hai muoi" in norm or "20" in norm) else 1
-        unit = amount // max(qty, 1)
         items.append(
             Item(
                 name="Đơn hàng bán lẻ / thương mại",
+                unit=detected_unit or "Đơn vị",
                 quantity=qty,
-                unit_price_vnd=unit,
+                unit_price_vnd=unit_price,
                 line_total_vnd=amount,
             )
         )
@@ -116,24 +204,26 @@ def _parse_vietnamese_transcript(transcript: str, reference_date: str | None = N
         items.append(
             Item(
                 name="Dịch vụ doanh nghiệp",
-                quantity=1,
-                unit_price_vnd=amount,
+                unit=detected_unit or "Đơn vị",
+                quantity=qty,
+                unit_price_vnd=unit_price,
                 line_total_vnd=amount,
             )
         )
         counterparty = "Khách hàng doanh nghiệp (B2B)"
         category = "dich_vu"
-        tax_group = "dich_vu_xay_dung"
-    elif "nguyen lieu" in norm or re.search(r"(?:^|\s)(?:bia|hang)(?:\s|$)", norm):
+        tax_group = "dich_vu_xay_dung" if tx_type == "revenue" else "khong_tinh_thue"
+    elif "nguyen lieu" in norm or re.search(r"(?:^|\s)(?:bia|hang)(?:\s|$)", norm) or detected_unit is not None:
         items.append(
             Item(
-                name="Nhập hàng hóa / nguyên vật liệu",
-                quantity=2,
-                unit_price_vnd=amount // 2,
+                name="Nhập hàng hóa / nguyên vật liệu" if tx_type == "expense" else "Bán hàng hóa / dịch vụ",
+                unit=detected_unit or "Đơn vị",
+                quantity=qty,
+                unit_price_vnd=unit_price,
                 line_total_vnd=amount,
             )
         )
-        counterparty = "Nhà phân phối nguyên vật liệu"
+        counterparty = "Nhà phân phối nguyên vật liệu" if tx_type == "expense" else "Khách hàng mua hàng trực tiếp"
 
     return ExtractionResult(
         date=tx_date,
@@ -181,6 +271,7 @@ async def extract_from_voice(doc: DocumentRef, settings: AgentSettings) -> Extra
                     ),
                     explicit_key=settings.gemini_api_key,
                     explicit_model=settings.gemini_model,
+                    operation="voice",
                 )
                 parsed = (
                     resp.parsed
@@ -213,6 +304,7 @@ async def extract_from_voice(doc: DocumentRef, settings: AgentSettings) -> Extra
             ),
             explicit_key=settings.gemini_api_key,
             explicit_model=settings.gemini_model,
+            operation="voice",
         )
         return (
             resp.parsed

@@ -68,6 +68,17 @@ def parse_vnd_amount(raw: int | float | str | None) -> int | None:
             val = int(digits_only)
             return val if val > 0 else None
 
+    # Embedded numeric currency inside a sentence: "Sáng nay thu khách 1.500.000 đ tiền mặt", "Mua đá viên 45000 đồng"
+    m_curr = re.search(
+        r"(?<!\d)(\d{1,3}(?:[\.,]\d{3})+|\d{4,})\s*(?:vnđ|vnd|đồng|đ)(?=$|[\s,.;:!?/()])",
+        s,
+    )
+    if m_curr:
+        digits_only = re.sub(r"[^\d]", "", m_curr.group(1))
+        if digits_only:
+            val = int(digits_only)
+            return val if val > 0 else None
+
     # Shorthand with decimal + unit: "1,25 triệu", "1.5 tr", "3.2 củ", "6,5 xị", "600k"
     m_unit = re.search(
         r"(\d+(?:[\.,]\d+)?)\s*(triệu|tr|củ|chai|xị|lít|chục|ngàn|nghìn|k)\b(?:\s*(\d+|rưỡi))?",
@@ -171,8 +182,8 @@ def normalize_date(raw: str | None, reference_date: date | str | None = None) ->
     if any(k in s for k in yesterday_terms):
         return (ref - timedelta(days=1)).isoformat()
 
-    # Already ISO YYYY-MM-DD
-    m_iso = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})$", s)
+    # Embedded or standalone ISO YYYY-MM-DD
+    m_iso = re.search(r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)", s)
     if m_iso:
         try:
             d = date(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)))
@@ -180,8 +191,8 @@ def normalize_date(raw: str | None, reference_date: date | str | None = None) ->
         except ValueError:
             return None
 
-    # DD/MM/YYYY or DD-MM-YYYY or DD/MM/YY
-    m_vn = re.match(r"^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})$", s)
+    # Embedded or standalone DD/MM/YYYY or DD-MM-YYYY or DD/MM/YY
+    m_vn = re.search(r"(?<!\d)(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})(?!\d)", s)
     if m_vn:
         day, month, year = int(m_vn.group(1)), int(m_vn.group(2)), int(m_vn.group(3))
         if year < 100:

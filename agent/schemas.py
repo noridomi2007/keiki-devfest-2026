@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal, Protocol, runtime_checkable
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 TransactionType = Literal["revenue", "expense"]
@@ -48,9 +48,16 @@ WarningSeverity = Literal["high", "medium", "info"]
 
 class Item(BaseModel):
     name: str = Field(min_length=1, max_length=240)
+    unit: str = Field(default="Đơn vị", min_length=1, max_length=40)
     quantity: float = Field(default=1.0, ge=0.0, le=1_000_000.0, allow_inf_nan=False)
     unit_price_vnd: int = Field(ge=0, le=100_000_000_000)
     line_total_vnd: int = Field(ge=0, le=100_000_000_000)
+
+    @field_validator("unit", mode="before")
+    @classmethod
+    def _coerce_unit(cls, val: Any) -> str:
+        s = str(val).strip() if val is not None else ""
+        return s[:40] if s else "Đơn vị"
 
 
 class Warning(BaseModel):
@@ -178,6 +185,7 @@ class Repository(Protocol):
         amount_vnd: int,
         sha256: str | None,
         doc_kind: str | None = None,
+        tx_type: str | None = None,
     ) -> list[Transaction]: ...
 
     async def price_history(

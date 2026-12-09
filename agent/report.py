@@ -36,6 +36,7 @@ async def summarize_report(numbers: dict, gemini_api_key: str | None = None, mod
                 contents=[f"{prompt_text}\n\nDữ liệu thống kê:\n{serialized_numbers}"],
                 explicit_key=gemini_api_key,
                 explicit_model=model,
+                operation="report",
             )
             if resp.text and resp.text.strip():
                 summary = resp.text.strip()

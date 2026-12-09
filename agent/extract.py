@@ -52,6 +52,7 @@ async def extract_from_image(doc: DocumentRef, settings: AgentSettings) -> Extra
         ),
         explicit_key=settings.gemini_api_key,
         explicit_model=settings.gemini_model,
+        operation="vision",
     )
     result = (
         resp.parsed

@@ -23,6 +23,7 @@ async def check_duplicate(
         amount_vnd=ext.amount_vnd,
         sha256=sha256,
         doc_kind=doc_kind,
+        tx_type=ext.type,
     )
 
     if not matches:
