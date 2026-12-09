@@ -74,6 +74,7 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
           const price = Math.max(0, Math.round(Number(it.unit_price_vnd) || 0));
           return {
             name: it.name.trim(),
+            unit: (it.unit || 'Đơn vị').trim(),
             quantity: qty,
             unit_price_vnd: price,
             line_total_vnd: Math.max(0, Math.round(qty * price)),
@@ -385,6 +386,16 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                           {vi.taxGroupLabels[tx.tax_group]}
                         </div>
                       </div>
+                      {tx.items && tx.items.length > 0 && (
+                        <div className="sm:col-span-2">
+                          <span className="text-xs text-muted-foreground">Mặt hàng chi tiết:</span>
+                          <div className="mt-0.5 text-xs font-medium text-foreground">
+                            {tx.items
+                              .map((i) => `${i.name} (${i.quantity} ${i.unit || 'Đơn vị'} × ${formatVnd(i.unit_price_vnd)})`)
+                              .join(' • ')}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

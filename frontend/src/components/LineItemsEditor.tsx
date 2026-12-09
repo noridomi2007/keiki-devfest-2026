@@ -35,7 +35,7 @@ export function LineItemsEditor({ items, onChange, onApplyTotal }: LineItemsEdit
   const addRow = () => {
     onChange([
       ...items,
-      { name: '', quantity: 1, unit_price_vnd: 0, line_total_vnd: 0 },
+      { name: '', unit: 'Đơn vị', quantity: 1, unit_price_vnd: 0, line_total_vnd: 0 },
     ]);
   };
 
@@ -66,7 +66,7 @@ export function LineItemsEditor({ items, onChange, onApplyTotal }: LineItemsEdit
               key={idx}
               className="grid grid-cols-1 gap-2 rounded-lg border border-border/70 bg-card p-2.5 sm:grid-cols-12 sm:items-end"
             >
-              <div className="sm:col-span-5">
+              <div className="sm:col-span-4">
                 <label className="block text-[11px] font-semibold text-muted-foreground">
                   Tên mặt hàng #{idx + 1}
                 </label>
@@ -78,7 +78,19 @@ export function LineItemsEditor({ items, onChange, onApplyTotal }: LineItemsEdit
                   className="mt-0.5 h-8 text-xs font-semibold"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:col-span-5">
+              <div className="grid grid-cols-3 gap-2 sm:col-span-6">
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground">
+                    ĐVT
+                  </label>
+                  <Input
+                    type="text"
+                    value={item.unit ?? 'Đơn vị'}
+                    placeholder="kg, hộp..."
+                    onChange={(e) => updateRow(idx, { unit: e.target.value })}
+                    className="mt-0.5 h-8 text-xs"
+                  />
+                </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-muted-foreground">
                     Số lượng

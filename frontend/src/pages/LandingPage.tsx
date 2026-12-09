@@ -65,7 +65,7 @@ const SHEET_SPECS: SheetSpec[] = [
   {
     code: 'S2a-HKD',
     title: 'Sổ chi tiết Doanh thu bán hàng hóa, dịch vụ',
-    subtitle: 'Chia sẵn tiền bán hàng theo đúng 4 nhóm ngành thuế suất GTGT + TNCN.',
+    subtitle: 'Chia sẵn tiền bán hàng theo đúng 5 nhóm ngành thuế suất GTGT + TNCN (1,5% – 10%).',
     columns: ['Ngày chứng từ', 'Diễn giải giao dịch', 'Nhóm ngành', 'Thuế suất', 'Thành tiền VND'],
     rows: [
       ['12/11/2026', 'Bán lẻ tại quầy (20 tô mì Quảng + 12 trà đá)', 'Nhóm 2: Dịch vụ ăn uống', '4.5%', '+820.000 đ'],
@@ -122,7 +122,7 @@ const FLOATING_NAV_ITEMS = [
   { id: 'hanh-trinh', roman: 'I', label: 'Hành trình' },
   { id: 'thu-nghiem', roman: 'II', label: 'Thử bắt lỗi' },
   { id: 'quy-trinh', roman: 'III', label: 'Cách hoạt động' },
-  { id: 'bo-so-ke-toan', roman: 'IV', label: 'Bộ 4 sổ' },
+  { id: 'bo-so-ke-toan', roman: 'IV', label: 'Bộ sổ TT 152' },
 ];
 
 const CHAPTER_RAIL_ITEMS: ChapterItem[] = [
@@ -130,7 +130,7 @@ const CHAPTER_RAIL_ITEMS: ChapterItem[] = [
   { id: 'hanh-trinh', roman: 'I', label: 'Hành trình 4 bước' },
   { id: 'thu-nghiem', roman: 'II', label: 'Thử bắt lỗi' },
   { id: 'quy-trinh', roman: 'III', label: 'Cách hoạt động' },
-  { id: 'bo-so-ke-toan', roman: 'IV', label: 'Bộ 4 sổ kế toán' },
+  { id: 'bo-so-ke-toan', roman: 'IV', label: 'Bộ sổ TT 152 & Vay vốn' },
   { id: 'dang-nhap', roman: 'V', label: 'Mở sổ ngay' },
 ];
 
@@ -445,6 +445,10 @@ export function LandingPage({
                     Đối chiếu chứng từ tự động
                   </Badge>
                   <Badge variant="secondary">
+                    <AppIcon name="send" className="text-xs text-[#2E2396] dark:text-indigo-400" />
+                    Ghi sổ nhanh qua Telegram Bot
+                  </Badge>
+                  <Badge variant="secondary">
                     Không cần biết nghiệp vụ kế toán
                   </Badge>
                 </div>
@@ -455,7 +459,7 @@ export function LandingPage({
                     <div className="mt-0.5 text-muted-foreground">Thấy bill trùng QR là hỏi ngay</div>
                   </div>
                   <div className="rounded-xl p-2 transition-colors hover:bg-card/70">
-                    <div className="font-bold text-foreground">Đủ bộ 4 sổ Excel</div>
+                    <div className="font-bold text-foreground">Đủ bộ 5 biểu mẫu Excel</div>
                     <div className="mt-0.5 text-muted-foreground">Kèm luôn gói ảnh hóa đơn gốc</div>
                   </div>
                   <div className="rounded-xl p-2 transition-colors hover:bg-card/70">
@@ -652,9 +656,9 @@ export function LandingPage({
               className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-md shadow-slate-900/5 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x"
             >
               <MetricItem
-                value={4}
-                label="Cuốn sổ thuế chuẩn mẫu"
-                detail="Tự chia sẵn S1, S2, S3 và bảng chứng minh thu nhập gửi ngân hàng."
+                value={5}
+                label="Biểu mẫu sổ & vay vốn"
+                detail="Tự chia sẵn S2a, S2c, S2d, S2e chuẩn TT 152 và hồ sơ vay vốn ngân hàng."
                 icon="menu_book"
                 accent="indigo"
                 delay={0.04}
@@ -764,7 +768,7 @@ export function LandingPage({
                   </motion.div>
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-foreground">1. Ảnh / Ghi âm gốc</div>
-                    <div className="text-xs text-muted-foreground">Hóa đơn, VietQR, Thoại</div>
+                    <div className="text-xs text-muted-foreground">Hóa đơn, VietQR, Thoại &amp; Telegram</div>
                   </div>
                 </ScrollReveal>
 
@@ -1115,6 +1119,10 @@ export function LandingPage({
                 <div className="flex items-center gap-2">
                   <AppIcon name="key" className="text-lg text-[#0B6E54] dark:text-emerald-400" />
                   <span>Tùy chọn kết nối Google Gemini API cá nhân hoặc dùng chế độ tích hợp</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <AppIcon name="send" className="text-lg text-[#0B6E54] dark:text-emerald-400" />
+                  <span>Liên kết Telegram Bot để gửi ảnh bill, nhắn thoại và nhận báo cáo thu chi mỗi tối</span>
                 </div>
               </div>
 

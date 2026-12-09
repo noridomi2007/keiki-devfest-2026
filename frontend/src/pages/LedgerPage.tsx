@@ -24,16 +24,19 @@ import { AppIcon } from '@/components/AppIcon';
 
 interface LedgerPageProps {
   transactions: Transaction[];
+  activeMonth?: string;
   onRefresh: () => void;
   onSelectReviewItem: () => void;
 }
 
 export function LedgerPage({
   transactions,
+  activeMonth,
   onRefresh,
   onSelectReviewItem,
 }: LedgerPageProps) {
   const [filterType, setFilterType] = useState<'all' | 'revenue' | 'expense'>('all');
+  const [periodMode, setPeriodMode] = useState<'all' | 'month'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [brokenDocIds, setBrokenDocIds] = useState<Record<string, boolean>>({});
@@ -103,6 +106,7 @@ export function LedgerPage({
         const price = Math.max(0, Math.round(Number(it.unit_price_vnd) || 0));
         return {
           name: it.name.trim(),
+          unit: (it.unit || 'Đơn vị').trim(),
           quantity: qty,
           unit_price_vnd: price,
           line_total_vnd: Math.max(0, Math.round(qty * price)),
@@ -157,6 +161,7 @@ export function LedgerPage({
 
   const sourceList = viewTrash ? trashedItems : transactions;
   const filtered = sourceList.filter((t) => {
+    if (periodMode === 'month' && activeMonth && !t.date.startsWith(activeMonth)) return false;
     if (filterType !== 'all' && t.type !== filterType) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -169,6 +174,7 @@ export function LedgerPage({
   });
 
   const activeFiltered = transactions.filter((t) => {
+    if (periodMode === 'month' && activeMonth && !t.date.startsWith(activeMonth)) return false;
     if (filterType !== 'all' && t.type !== filterType) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -294,6 +300,20 @@ export function LedgerPage({
             className="h-9 text-xs"
           />
         </div>
+
+        {activeMonth && (
+          <Button
+            type="button"
+            size="sm"
+            variant={periodMode === 'month' ? 'default' : 'outline'}
+            onClick={() => setPeriodMode((m) => (m === 'all' ? 'month' : 'all'))}
+            className="h-9 shrink-0 text-xs font-bold"
+            title="Lọc nhanh theo tháng đang chọn hoặc xem toàn bộ các kỳ"
+          >
+            <AppIcon name="calendar_month" className="text-sm" />
+            {periodMode === 'month' ? `Tháng ${activeMonth}` : 'Tất cả các kỳ'}
+          </Button>
+        )}
 
         <Button
           type="button"
@@ -476,7 +496,7 @@ export function LedgerPage({
                   {tx.items && tx.items.length > 0 && (
                     <p className="mt-0.5 text-xs text-muted-foreground sm:truncate">
                       {tx.items
-                        .map((i) => `${i.name} (SL: ${i.quantity} × ${formatVnd(i.unit_price_vnd)})`)
+                        .map((i) => `${i.name} (SL: ${i.quantity} ${i.unit || 'Đơn vị'} × ${formatVnd(i.unit_price_vnd)})`)
                         .join(' • ')}
                     </p>
                   )}

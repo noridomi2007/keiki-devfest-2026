@@ -265,10 +265,14 @@ export const api = {
       method: 'POST',
     }),
 
-  chatWithAgent: (message: string, month = getLocalMonthIso()) =>
+  chatWithAgent: (
+    message: string,
+    month = getLocalMonthIso(),
+    history?: Array<{ role: 'user' | 'agent'; text: string }>
+  ) =>
     requestJson<AgentChatResponse>('/api/agent/chat', {
       method: 'POST',
-      body: JSON.stringify({ message, month }),
+      body: JSON.stringify({ message, month, history }),
     }),
 
   getTelegramStatus: () =>
@@ -294,4 +298,20 @@ export const api = {
     ),
 
   getHouseholdBackupUrl: () => '/api/household/backup',
+
+  restoreHouseholdBackup: (payload: {
+    household?: Record<string, unknown> | null;
+    transactions: Array<Record<string, unknown>>;
+    locked_periods?: Record<string, unknown>;
+  }) =>
+    requestJson<{
+      status: string;
+      restored_transactions: number;
+      restored_locks: number;
+      household: SettingsStatus['household'];
+      message: string;
+    }>('/api/household/restore', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

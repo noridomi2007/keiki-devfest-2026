@@ -59,11 +59,12 @@ export function AgentCopilotModal({
 
     setError(null);
     setBusy(true);
+    const historyPayload = turns.slice(-6).map((t) => ({ role: t.role, text: t.text }));
     setTurns((prev) => [...prev, { role: 'user', text: trimmed }]);
     setInput('');
 
     try {
-      const res = await api.chatWithAgent(trimmed, month);
+      const res = await api.chatWithAgent(trimmed, month, historyPayload);
       setTurns((prev) => [
         ...prev,
         {

@@ -12,14 +12,24 @@ export function formatDateVi(isoDate: string | null | undefined): string {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
-export function getLocalTodayIso(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+export function todayVietnamIso(now: Date = new Date()): string {
+  const vn = new Date(now.getTime() + VN_OFFSET_MS);
+  const y = vn.getUTCFullYear();
+  const m = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(vn.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 
+export function currentMonthVietnam(now: Date = new Date()): string {
+  return todayVietnamIso(now).slice(0, 7);
+}
+
+export function getLocalTodayIso(): string {
+  return todayVietnamIso();
+}
+
 export function getLocalMonthIso(): string {
-  return getLocalTodayIso().slice(0, 7);
+  return currentMonthVietnam();
 }

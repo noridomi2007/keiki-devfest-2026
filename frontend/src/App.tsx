@@ -491,6 +491,7 @@ export function App() {
             >
               <AddPage
                 quota={settingsStatus?.quota}
+                geminiConfigured={settingsStatus?.gemini_configured}
                 onTransactionCreated={() => loadData()}
                 onOpenReviewTab={() => setActiveTab('review')}
                 onOpenLedgerTab={() => setActiveTab('ledger')}
@@ -513,6 +514,7 @@ export function App() {
                   {(activeTab === 'ledger' || activeTab === 'add') && (
                     <LedgerPage
                       transactions={transactions}
+                      activeMonth={activeMonth}
                       onRefresh={loadData}
                       onSelectReviewItem={() => setActiveTab('review')}
                     />

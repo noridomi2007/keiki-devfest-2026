@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Button } from '@/components/ui/button';
 import {
@@ -60,6 +60,38 @@ export function HouseholdProfileModal({
   const [tgQrUrl, setTgQrUrl] = useState<string>('');
   const [tgBusy, setTgBusy] = useState(false);
   const [tgCopied, setTgCopied] = useState(false);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleRestoreJsonFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setBusy(true);
+    try {
+      const rawText = await file.text();
+      const parsed = JSON.parse(rawText) as {
+        household?: Record<string, unknown> | null;
+        transactions?: Array<Record<string, unknown>>;
+        locked_periods?: Record<string, unknown>;
+      };
+      if (!parsed || !Array.isArray(parsed.transactions)) {
+        throw new Error('File JSON không đúng cấu trúc bản sao lưu Keiki (thiếu danh sách transactions).');
+      }
+      const res = await api.restoreHouseholdBackup({
+        household: parsed.household ?? null,
+        transactions: parsed.transactions,
+        locked_periods: parsed.locked_periods ?? {},
+      });
+      setStatusMsg(res.message);
+      onSaved();
+    } catch (err) {
+      setErrorMsg((err as Error).message || 'Không thể khôi phục bản sao lưu JSON.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (open && household) {
@@ -361,14 +393,33 @@ export function HouseholdProfileModal({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <a
-              href={api.getHouseholdBackupUrl()}
-              download
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/60 px-3 py-2 text-xs font-bold text-[#2E2396] hover:bg-accent dark:text-indigo-300"
-            >
-              <AppIcon name="download" className="text-sm" />
-              Tải bản sao lưu JSON toàn bộ sổ
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={api.getHouseholdBackupUrl()}
+                download
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/60 px-3 py-2 text-xs font-bold text-[#2E2396] hover:bg-accent dark:text-indigo-300"
+              >
+                <AppIcon name="download" className="text-sm" />
+                Tải sao lưu JSON
+              </a>
+
+              <input
+                ref={restoreInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleRestoreJsonFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => restoreInputRef.current?.click()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-muted/60 px-3 py-2 text-xs font-bold text-[#0B6E54] hover:bg-accent disabled:opacity-50 dark:text-emerald-400"
+              >
+                <AppIcon name="upload_file" className="text-sm" />
+                Khôi phục từ file JSON
+              </button>
+            </div>
 
             <Button type="submit" size="sm" disabled={busy}>
               <AppIcon name="fact_check" className="text-sm" />

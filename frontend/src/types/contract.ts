@@ -36,6 +36,7 @@ export type WarningCode =
 
 export interface Item {
   name: string;
+  unit?: string;
   quantity: number;
   unit_price_vnd: number;
   line_total_vnd: number;

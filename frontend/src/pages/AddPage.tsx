@@ -11,6 +11,7 @@ import { AppIcon } from '@/components/AppIcon';
 
 interface AddPageProps {
   quota?: QuotaSummary | null;
+  geminiConfigured?: boolean;
   onTransactionCreated: (tx?: Transaction) => void;
   onOpenReviewTab: () => void;
   onOpenLedgerTab: () => void;
@@ -18,6 +19,7 @@ interface AddPageProps {
 
 export function AddPage({
   quota,
+  geminiConfigured,
   onTransactionCreated,
   onOpenReviewTab,
   onOpenLedgerTab,
@@ -250,6 +252,18 @@ export function AddPage({
                 {quota.ai_scans_remaining === 0
                   ? `Hộ kinh doanh đã dùng hết ${quota.ai_scans_limit} lượt AI đọc chứng từ trong tháng ${quota.month}. Bạn vẫn có thể thêm giao dịch thủ công không giới hạn ở mục Sổ kế toán.`
                   : `Sắp hết hạn mức AI tháng ${quota.month} (còn ${quota.ai_scans_remaining} lượt đọc chứng từ). Ghi sổ thủ công luôn không giới hạn.`}
+              </span>
+            </div>
+          )}
+
+          {geminiConfigured === false && (
+            <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-50/90 p-3 text-xs font-medium text-[#92400E] dark:border-amber-500/35 dark:bg-amber-950/50 dark:text-amber-300">
+              <AppIcon name="key" className="mt-0.5 shrink-0 text-sm" />
+              <span>
+                Chế độ OCR ảnh &amp; file ghi âm đang tạm nghỉ vì chưa điền{' '}
+                <code className="font-mono font-bold">GEMINI_API_KEY</code> trong{' '}
+                <code className="font-mono">backend/.env</code>. Bạn vẫn có thể thử{' '}
+                <strong>Ghi sổ bằng câu nói văn bản</strong> hoặc nhập tay bên Sổ kế toán.
               </span>
             </div>
           )}

@@ -25,7 +25,7 @@ const STEP_LABELS: Record<string, string> = {
   normalize: '4. Chuẩn hóa tiền tệ VND & phân loại thuế',
   validate: '5. Kiểm toán tổng tiền, lịch sử giá & trùng chéo',
   decide: '6. Ra quyết định kế toán',
-  save: '7. Lưu vào sổ Firestore',
+  save: '7. Ghi vào sổ kế toán bảo mật',
   done: '8. Hoàn tất',
 };
 
