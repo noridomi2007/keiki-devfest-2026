@@ -332,10 +332,12 @@ export function AuditWorkbench() {
     ((sandboxUnitPrice - MEDIAN_COFFEE_PRICE) / MEDIAN_COFFEE_PRICE) * 100,
   );
   const hasPriceShock = priceDeviationPct > 30;
+  const hasMissingPartner = sandboxPartner.trim().length < 3;
   const sandboxAlerts: string[] = [];
   if (sandboxSimulateDup) sandboxAlerts.push('CROSS_DUPLICATE');
   if (hasPriceShock) sandboxAlerts.push('PRICE_ANOMALY');
-  const sandboxPassed = sandboxAlerts.length === 0 && sandboxPartner.trim().length > 1;
+  if (hasMissingPartner) sandboxAlerts.push('MISSING_FIELD');
+  const sandboxPassed = sandboxAlerts.length === 0;
 
   /* 4-bar Stripe-inspired field completeness telemetry */
   const sandboxTelemetryBars = [
@@ -566,7 +568,9 @@ export function AuditWorkbench() {
                           : 'text-[#B91C1C] dark:text-red-400'
                       }`}
                     >
-                      {sandboxPassed ? '4/4 mục an toàn' : `Dừng lại: có ${sandboxAlerts.length} cảnh báo`}
+                      {sandboxPassed
+                        ? '4/4 mục an toàn'
+                        : `Dừng lại: có ${sandboxAlerts.length} cảnh báo`}
                     </span>
                   </div>
                   <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">

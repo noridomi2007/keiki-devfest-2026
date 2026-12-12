@@ -1,19 +1,35 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import os
 import secrets
 from pathlib import Path
 from pydantic import BaseModel
 
+VN_TZ = timezone(timedelta(hours=7))
+
+
+def vn_now() -> datetime:
+    """Return current datetime in Vietnam timezone (UTC+7)."""
+    return datetime.now(VN_TZ)
+
+
+def vn_today_iso() -> str:
+    """Return today's ISO date string in Vietnam timezone (UTC+7)."""
+    return vn_now().strftime("%Y-%m-%d")
+
+
+def vn_month_iso() -> str:
+    """Return current accounting month YYYY-MM in Vietnam timezone (UTC+7)."""
+    return vn_now().strftime("%Y-%m")
+
 
 def _load_local_dotenv() -> None:
     """Load local .env file (if present) without overriding existing OS / Cloud Run env vars."""
-    backend_dir = Path(__file__).resolve().parent.parent.parent
-    repo_app_dir = backend_dir.parent
-    repo_root_dir = repo_app_dir.parent
+    backend_dir = Path(__file__).resolve().parents[2]
+    repo_root_dir = Path(__file__).resolve().parents[3]
     candidates = [
         backend_dir / ".env",
-        repo_app_dir / ".env",
         repo_root_dir / ".env",
     ]
     for env_path in candidates:
@@ -120,7 +136,14 @@ class AppConfig(BaseModel):
         o.strip()
         for o in os.environ.get(
             "ALLOWED_ORIGINS",
-            "https://keiki-app-303049082320.asia-southeast1.run.app,http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173",
+            "https://keiki-app-303049082320.asia-southeast1.run.app"
+            if bool(
+                os.environ.get("K_SERVICE", "").strip()
+                or os.environ.get("CLOUD_RUN_JOB", "").strip()
+                or os.environ.get("KUBERNETES_SERVICE_HOST", "").strip()
+                or os.environ.get("APP_ENV", "").strip().lower() == "production"
+            )
+            else "https://keiki-app-303049082320.asia-southeast1.run.app,http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173",
         ).split(",")
         if o.strip()
     ]
@@ -141,4 +164,8 @@ def validate_production_config() -> None:
         raise RuntimeError(
             "SESSION_SECRET environment variable must be set (at least 32 characters) "
             "when running in production / Cloud Run to prevent cross-instance 401 session errors."
+        )
+    if any(orig == "*" for orig in settings.allowed_origins):
+        raise RuntimeError(
+            "ALLOWED_ORIGINS must not contain wildcard '*' when allow_credentials=True in production."
         )

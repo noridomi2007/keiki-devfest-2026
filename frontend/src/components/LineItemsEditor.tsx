@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AppIcon } from '@/components/AppIcon';
@@ -15,16 +16,25 @@ interface LineItemsEditorProps {
  * item names, quantities, and unit prices (reflecting directly into Excel S2d-HKD).
  */
 export function LineItemsEditor({ items, onChange, onApplyTotal }: LineItemsEditorProps) {
+  const [qtyDrafts, setQtyDrafts] = useState<Record<number, string>>({});
+  const [priceDrafts, setPriceDrafts] = useState<Record<number, string>>({});
+
+  useEffect(() => {
+    setQtyDrafts({});
+    setPriceDrafts({});
+  }, [items.length]);
+
   const totalSum = items.reduce((acc, it) => acc + (Number(it.line_total_vnd) || 0), 0);
 
   const updateRow = (idx: number, patch: Partial<Item>) => {
     const next = items.map((it, i) => {
       if (i !== idx) return it;
       const merged = { ...it, ...patch };
-      const qty = Number(merged.quantity) || 0;
+      const qty = Math.max(0, Number(merged.quantity) || 0);
       const price = Math.max(0, Math.round(Number(merged.unit_price_vnd) || 0));
       return {
         ...merged,
+        quantity: qty,
         unit_price_vnd: price,
         line_total_vnd: Math.max(0, Math.round(qty * price)),
       };
@@ -35,7 +45,7 @@ export function LineItemsEditor({ items, onChange, onApplyTotal }: LineItemsEdit
   const addRow = () => {
     onChange([
       ...items,
-      { name: '', quantity: 1, unit_price_vnd: 0, line_total_vnd: 0 },
+      { name: '', unit: 'Đơn vị', quantity: 1, unit_price_vnd: 0, line_total_vnd: 0 },
     ]);
   };
 
@@ -66,7 +76,7 @@ export function LineItemsEditor({ items, onChange, onApplyTotal }: LineItemsEdit
               key={idx}
               className="grid grid-cols-1 gap-2 rounded-lg border border-border/70 bg-card p-2.5 sm:grid-cols-12 sm:items-end"
             >
-              <div className="sm:col-span-5">
+              <div className="sm:col-span-4">
                 <label className="block text-[11px] font-semibold text-muted-foreground">
                   Tên mặt hàng #{idx + 1}
                 </label>
@@ -78,7 +88,19 @@ export function LineItemsEditor({ items, onChange, onApplyTotal }: LineItemsEdit
                   className="mt-0.5 h-8 text-xs font-semibold"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:col-span-5">
+              <div className="grid grid-cols-3 gap-2 sm:col-span-6">
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground">
+                    ĐVT
+                  </label>
+                  <Input
+                    type="text"
+                    value={item.unit ?? 'Đơn vị'}
+                    placeholder="kg, hộp..."
+                    onChange={(e) => updateRow(idx, { unit: e.target.value })}
+                    className="mt-0.5 h-8 text-xs"
+                  />
+                </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-muted-foreground">
                     Số lượng
@@ -87,8 +109,24 @@ export function LineItemsEditor({ items, onChange, onApplyTotal }: LineItemsEdit
                     type="number"
                     min={0.01}
                     step="any"
-                    value={item.quantity}
-                    onChange={(e) => updateRow(idx, { quantity: parseFloat(e.target.value) || 0 })}
+                    value={qtyDrafts[idx] !== undefined ? qtyDrafts[idx] : String(item.quantity)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setQtyDrafts((prev) => ({ ...prev, [idx]: raw }));
+                      const parsed = Number.parseFloat(raw);
+                      if (Number.isFinite(parsed) && parsed >= 0) {
+                        updateRow(idx, { quantity: parsed });
+                      } else if (raw === '') {
+                        updateRow(idx, { quantity: 0 });
+                      }
+                    }}
+                    onBlur={() =>
+                      setQtyDrafts((prev) => {
+                        const next = { ...prev };
+                        delete next[idx];
+                        return next;
+                      })
+                    }
                     className="mt-0.5 h-8 font-mono text-xs"
                   />
                 </div>
@@ -99,10 +137,24 @@ export function LineItemsEditor({ items, onChange, onApplyTotal }: LineItemsEdit
                   <Input
                     type="number"
                     min={0}
-                    step={1000}
-                    value={item.unit_price_vnd}
-                    onChange={(e) =>
-                      updateRow(idx, { unit_price_vnd: parseInt(e.target.value || '0', 10) || 0 })
+                    step={1}
+                    value={priceDrafts[idx] !== undefined ? priceDrafts[idx] : String(item.unit_price_vnd)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setPriceDrafts((prev) => ({ ...prev, [idx]: raw }));
+                      const parsed = Number.parseInt(raw, 10);
+                      if (Number.isFinite(parsed) && parsed >= 0) {
+                        updateRow(idx, { unit_price_vnd: parsed });
+                      } else if (raw === '') {
+                        updateRow(idx, { unit_price_vnd: 0 });
+                      }
+                    }}
+                    onBlur={() =>
+                      setPriceDrafts((prev) => {
+                        const next = { ...prev };
+                        delete next[idx];
+                        return next;
+                      })
                     }
                     className="mt-0.5 h-8 font-mono text-xs"
                   />

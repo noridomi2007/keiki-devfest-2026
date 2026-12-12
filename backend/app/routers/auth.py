@@ -11,7 +11,7 @@ import time
 from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.app.core.config import settings
 from backend.app.core.errors import ApiError
@@ -41,6 +41,25 @@ _OTP_PHONE_LIMIT = 3
 _OTP_IP_LIMIT = 6
 _OTP_WINDOW_SECONDS = 600.0
 _REGISTER_LOCKS: dict[str, asyncio.Lock] = {}
+_OTP_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _get_otp_lock(otp_key: str) -> asyncio.Lock:
+    if len(_OTP_LOCKS) > 5000:
+        idle = [k for k, lk in _OTP_LOCKS.items() if not lk.locked()]
+        for k in idle[:2500]:
+            _OTP_LOCKS.pop(k, None)
+    lock = _OTP_LOCKS.get(otp_key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _OTP_LOCKS[otp_key] = lock
+    return lock
+
+
+def _public_household(hh: dict[str, Any] | None) -> dict[str, Any]:
+    out = dict(hh or {})
+    out.pop("token_version", None)
+    return out
 
 
 def _otp_provider_configured() -> bool:
@@ -142,7 +161,7 @@ async def _deliver_otp(norm_phone: str, otp_code: str, purpose: str) -> tuple[bo
     return False, "unconfigured"
 
 
-def _verify_and_consume_otp(purpose: str, norm_phone: str, otp_code: str) -> None:
+async def _verify_and_consume_otp(purpose: str, norm_phone: str, otp_code: str) -> None:
     clean_code = (otp_code or "").strip()
     if len(clean_code) != 6 or not clean_code.isdigit():
         raise ApiError(
@@ -151,45 +170,46 @@ def _verify_and_consume_otp(purpose: str, norm_phone: str, otp_code: str) -> Non
             message="Mã OTP không hợp lệ (cần đúng 6 chữ số) hoặc đã hết hạn.",
         )
     otp_key = f"{purpose}:{norm_phone}"
-    rec = repo.get_otp(otp_key)
-    now = int(time.time())
-    if not rec or int(rec.get("expires_at", 0)) < now:
-        if rec:
-            repo.delete_otp(otp_key)
-        raise ApiError(
-            status_code=400,
-            code="INVALID_OR_EXPIRED_OTP",
-            message="Mã OTP không đúng hoặc đã hết hạn. Vui lòng yêu cầu mã mới.",
-        )
+    async with _get_otp_lock(otp_key):
+        rec = repo.get_otp(otp_key)
+        now = int(time.time())
+        if not rec or int(rec.get("expires_at", 0)) < now:
+            if rec:
+                repo.delete_otp(otp_key)
+            raise ApiError(
+                status_code=400,
+                code="INVALID_OR_EXPIRED_OTP",
+                message="Mã OTP không đúng hoặc đã hết hạn. Vui lòng yêu cầu mã mới.",
+            )
 
-    attempts = int(rec.get("attempts", 0))
-    if attempts >= _OTP_MAX_ATTEMPTS:
-        repo.delete_otp(otp_key)
-        raise ApiError(
-            status_code=429,
-            code="OTP_MAX_ATTEMPTS_EXCEEDED",
-            message="Bạn đã nhập sai mã OTP quá nhiều lần. Vui lòng yêu cầu mã OTP mới.",
-        )
-
-    expected_hash = str(rec.get("code_hash", ""))
-    provided_hash = _hash_otp(purpose, norm_phone, clean_code)
-    if not hmac.compare_digest(provided_hash, expected_hash):
-        next_attempts = attempts + 1
-        if next_attempts >= _OTP_MAX_ATTEMPTS:
+        attempts = int(rec.get("attempts", 0))
+        if attempts >= _OTP_MAX_ATTEMPTS:
             repo.delete_otp(otp_key)
             raise ApiError(
                 status_code=429,
                 code="OTP_MAX_ATTEMPTS_EXCEEDED",
-                message="Bạn đã nhập sai mã OTP quá 5 lần. Mã cũ đã bị hủy, vui lòng gửi mã mới.",
+                message="Bạn đã nhập sai mã OTP quá nhiều lần. Vui lòng yêu cầu mã OTP mới.",
             )
-        repo.save_otp(otp_key, {**rec, "attempts": next_attempts})
-        raise ApiError(
-            status_code=400,
-            code="INVALID_OR_EXPIRED_OTP",
-            message=f"Mã OTP không chính xác (còn {_OTP_MAX_ATTEMPTS - next_attempts} lần thử).",
-        )
 
-    repo.delete_otp(otp_key)
+        expected_hash = str(rec.get("code_hash", ""))
+        provided_hash = _hash_otp(purpose, norm_phone, clean_code)
+        if not hmac.compare_digest(provided_hash, expected_hash):
+            next_attempts = attempts + 1
+            if next_attempts >= _OTP_MAX_ATTEMPTS:
+                repo.delete_otp(otp_key)
+                raise ApiError(
+                    status_code=429,
+                    code="OTP_MAX_ATTEMPTS_EXCEEDED",
+                    message="Bạn đã nhập sai mã OTP quá 5 lần. Mã cũ đã bị hủy, vui lòng gửi mã mới.",
+                )
+            repo.save_otp(otp_key, {**rec, "attempts": next_attempts})
+            raise ApiError(
+                status_code=400,
+                code="INVALID_OR_EXPIRED_OTP",
+                message=f"Mã OTP không chính xác (còn {_OTP_MAX_ATTEMPTS - next_attempts} lần thử).",
+            )
+
+        repo.delete_otp(otp_key)
 
 
 def _get_register_lock(norm_phone: str) -> asyncio.Lock:
@@ -245,51 +265,51 @@ _DUMMY_SALT_HEX, _DUMMY_HASH_HEX = _hash_password("dummy-timing-guard-placeholde
 
 
 class RegisterRequest(BaseModel):
-    phone: str
-    password: str
-    owner: str
-    name: str
-    tax_code: str = ""
-    address: str = "TP. Hồ Chí Minh"
-    otp_code: str = ""
+    phone: str = Field(max_length=30)
+    password: str = Field(max_length=256)
+    owner: str = Field(max_length=120)
+    name: str = Field(max_length=120)
+    tax_code: str = Field(default="", max_length=30)
+    address: str = Field(default="TP. Hồ Chí Minh", max_length=240)
+    otp_code: str = Field(default="", max_length=12)
 
 
 class OtpSendRequest(BaseModel):
-    phone: str
-    purpose: str = "register"
+    phone: str = Field(max_length=30)
+    purpose: str = Field(default="register", max_length=20)
 
 
 class ForgotPasswordRequest(BaseModel):
-    phone: str
+    phone: str = Field(max_length=30)
 
 
 class ForgotPasswordConfirmRequest(BaseModel):
-    phone: str
-    otp_code: str
-    new_password: str
+    phone: str = Field(max_length=30)
+    otp_code: str = Field(max_length=12)
+    new_password: str = Field(max_length=256)
 
 
 class LoginRequest(BaseModel):
-    owner: str = ""
-    name: str = ""
-    phone: str = ""
-    password: str | None = None
-    tax_code: str = ""
-    address: str = "TP. Hồ Chí Minh"
-    email: str | None = None
-    picture: str | None = None
-    auth_method: str = "phone"
+    owner: str = Field(default="", max_length=120)
+    name: str = Field(default="", max_length=120)
+    phone: str = Field(default="", max_length=30)
+    password: str | None = Field(default=None, max_length=256)
+    tax_code: str = Field(default="", max_length=30)
+    address: str = Field(default="TP. Hồ Chí Minh", max_length=240)
+    email: str | None = Field(default=None, max_length=160)
+    picture: str | None = Field(default=None, max_length=512)
+    auth_method: str = Field(default="phone", max_length=20)
 
 
 class GoogleOAuthLoginRequest(BaseModel):
-    access_token: str | None = None
-    credential: str | None = None
-    email: str | None = None
-    name: str | None = None
-    picture: str | None = None
-    shop_name: str = "Hộ kinh doanh (Google)"
-    tax_code: str = ""
-    address: str = "TP. Hồ Chí Minh"
+    access_token: str | None = Field(default=None, max_length=4096)
+    credential: str | None = Field(default=None, max_length=8192)
+    email: str | None = Field(default=None, max_length=160)
+    name: str | None = Field(default=None, max_length=120)
+    picture: str | None = Field(default=None, max_length=512)
+    shop_name: str = Field(default="Hộ kinh doanh (Google)", max_length=120)
+    tax_code: str = Field(default="", max_length=30)
+    address: str = Field(default="TP. Hồ Chí Minh", max_length=240)
 
 
 @router.post("/register")
@@ -328,7 +348,7 @@ async def register_household(
             )
 
         if settings.require_register_otp:
-            _verify_and_consume_otp("register", norm_phone, payload.otp_code)
+            await _verify_and_consume_otp("register", norm_phone, payload.otp_code)
 
         hid = f"hh_{secrets.token_hex(8)}"
         salt_hex, hash_hex = await asyncio.to_thread(_hash_password, password)
@@ -460,7 +480,7 @@ async def login_household(
     set_session_cookie(response, request, token)
     return {
         "status": "ok",
-        "household": hh_info,
+        "household": _public_household(hh_info),
         "message": f"Xin chào {hh_info['owner']} ({hh_info['name']})!",
     }
 
@@ -485,49 +505,59 @@ async def login_with_google(
         )
 
     if payload.access_token:
-        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
-            resp = await client.get(
-                "https://www.googleapis.com/oauth2/v3/userinfo",
-                headers={"Authorization": f"Bearer {payload.access_token}"},
-            )
-            if resp.status_code != 200:
-                raise ApiError(
-                    status_code=401,
-                    code="INVALID_GOOGLE_TOKEN",
-                    message="Không thể xác thực access_token Google OAuth2. Vui lòng thử lại.",
-                )
-            info = resp.json()
-            aud_val = info.get("aud") or info.get("azp") or info.get("issued_to")
-            if expected_cid and not aud_val:
-                ti_resp = await client.get(
-                    "https://oauth2.googleapis.com/tokeninfo",
+        try:
+            async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+                resp = await client.get(
+                    "https://www.googleapis.com/oauth2/v3/userinfo",
                     headers={"Authorization": f"Bearer {payload.access_token}"},
                 )
-                if ti_resp.status_code == 200:
-                    ti_info = ti_resp.json()
-                    aud_val = ti_info.get("aud") or ti_info.get("azp") or ti_info.get("issued_to")
-            if expected_cid and aud_val != expected_cid:
-                raise ApiError(
-                    status_code=401,
-                    code="GOOGLE_AUDIENCE_MISMATCH",
-                    message="Token Google không khớp với Google Client ID của hệ thống.",
-                )
-            if not _is_truthy_verified(info.get("email_verified")):
-                raise ApiError(
-                    status_code=401,
-                    code="UNVERIFIED_GOOGLE_EMAIL",
-                    message="Email Google chưa được xác minh (email_verified).",
-                )
-            user_sub = str(info.get("sub", "")).strip()
-            user_email = str(info.get("email", "")).strip().lower()
-            user_name = str(info.get("name", "")).strip()
-            user_picture = str(info.get("picture", "")).strip()
-            if not user_email and not user_sub:
-                raise ApiError(
-                    status_code=401,
-                    code="MISSING_GOOGLE_IDENTITY",
-                    message="Token Google thiếu thông tin định danh email/sub.",
-                )
+                if resp.status_code != 200:
+                    raise ApiError(
+                        status_code=401,
+                        code="INVALID_GOOGLE_TOKEN",
+                        message="Không thể xác thực access_token Google OAuth2. Vui lòng thử lại.",
+                    )
+                info = resp.json()
+                aud_val = info.get("aud") or info.get("azp") or info.get("issued_to")
+                if expected_cid and not aud_val:
+                    ti_resp = await client.get(
+                        "https://oauth2.googleapis.com/tokeninfo",
+                        headers={"Authorization": f"Bearer {payload.access_token}"},
+                    )
+                    if ti_resp.status_code == 200:
+                        ti_info = ti_resp.json()
+                        aud_val = ti_info.get("aud") or ti_info.get("azp") or ti_info.get("issued_to")
+        except ApiError:
+            raise
+        except httpx.HTTPError as exc:
+            logger.warning("Google OAuth userinfo network error: %s", type(exc).__name__)
+            raise ApiError(
+                status_code=503,
+                code="GOOGLE_AUTH_UNAVAILABLE",
+                message="Không thể kết nối máy chủ Google để xác thực lúc này. Vui lòng thử lại sau.",
+            ) from exc
+        if expected_cid and aud_val != expected_cid:
+            raise ApiError(
+                status_code=401,
+                code="GOOGLE_AUDIENCE_MISMATCH",
+                message="Token Google không khớp với Google Client ID của hệ thống.",
+            )
+        if not _is_truthy_verified(info.get("email_verified")):
+            raise ApiError(
+                status_code=401,
+                code="UNVERIFIED_GOOGLE_EMAIL",
+                message="Email Google chưa được xác minh (email_verified).",
+            )
+        user_sub = str(info.get("sub", "")).strip()
+        user_email = str(info.get("email", "")).strip().lower()
+        user_name = str(info.get("name", "")).strip()
+        user_picture = str(info.get("picture", "")).strip()
+        if not user_email and not user_sub:
+            raise ApiError(
+                status_code=401,
+                code="MISSING_GOOGLE_IDENTITY",
+                message="Token Google thiếu thông tin định danh email/sub.",
+            )
 
     elif payload.credential:
         if not expected_cid:
@@ -536,40 +566,55 @@ async def login_with_google(
                 code="GOOGLE_CLIENT_ID_NOT_CONFIGURED",
                 message="Hệ thống chưa cấu hình GOOGLE_CLIENT_ID để đối chiếu chữ ký aud.",
             )
-        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
-            resp = await client.get(
-                "https://oauth2.googleapis.com/tokeninfo",
-                params={"id_token": payload.credential},
+        try:
+            async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+                resp = await client.get(
+                    "https://oauth2.googleapis.com/tokeninfo",
+                    params={"id_token": payload.credential},
+                )
+        except httpx.HTTPError as exc:
+            logger.warning("Google OAuth tokeninfo network error: %s", type(exc).__name__)
+            raise ApiError(
+                status_code=503,
+                code="GOOGLE_AUTH_UNAVAILABLE",
+                message="Không thể kết nối máy chủ Google để xác thực lúc này. Vui lòng thử lại sau.",
+            ) from exc
+        if resp.status_code != 200:
+            raise ApiError(
+                status_code=401,
+                code="INVALID_GOOGLE_JWT",
+                message="ID Token Google không hợp lệ hoặc đã hết hạn.",
             )
-            if resp.status_code != 200:
-                raise ApiError(
-                    status_code=401,
-                    code="INVALID_GOOGLE_JWT",
-                    message="ID Token Google không hợp lệ hoặc đã hết hạn.",
-                )
-            info = resp.json()
-            if expected_cid and info.get("aud") != expected_cid:
-                raise ApiError(
-                    status_code=401,
-                    code="GOOGLE_AUDIENCE_MISMATCH",
-                    message="Token Google không khớp với Google Client ID của hệ thống.",
-                )
-            if not _is_truthy_verified(info.get("email_verified")):
-                raise ApiError(
-                    status_code=401,
-                    code="UNVERIFIED_GOOGLE_EMAIL",
-                    message="Email Google chưa được xác minh (email_verified).",
-                )
-            user_sub = str(info.get("sub", "")).strip()
-            user_email = str(info.get("email", "")).strip().lower()
-            user_name = str(info.get("name", "")).strip()
-            user_picture = str(info.get("picture", "")).strip()
-            if not user_email and not user_sub:
-                raise ApiError(
-                    status_code=401,
-                    code="MISSING_GOOGLE_IDENTITY",
-                    message="ID Token Google thiếu thông tin định danh email/sub.",
-                )
+        info = resp.json()
+        iss_val = str(info.get("iss") or "").strip()
+        if iss_val and iss_val not in {"https://accounts.google.com", "accounts.google.com"}:
+            raise ApiError(
+                status_code=401,
+                code="INVALID_GOOGLE_ISSUER",
+                message="Nguồn phát hành ID Token Google không hợp lệ.",
+            )
+        if expected_cid and info.get("aud") != expected_cid:
+            raise ApiError(
+                status_code=401,
+                code="GOOGLE_AUDIENCE_MISMATCH",
+                message="Token Google không khớp với Google Client ID của hệ thống.",
+            )
+        if not _is_truthy_verified(info.get("email_verified")):
+            raise ApiError(
+                status_code=401,
+                code="UNVERIFIED_GOOGLE_EMAIL",
+                message="Email Google chưa được xác minh (email_verified).",
+            )
+        user_sub = str(info.get("sub", "")).strip()
+        user_email = str(info.get("email", "")).strip().lower()
+        user_name = str(info.get("name", "")).strip()
+        user_picture = str(info.get("picture", "")).strip()
+        if not user_email and not user_sub:
+            raise ApiError(
+                status_code=401,
+                code="MISSING_GOOGLE_IDENTITY",
+                message="ID Token Google thiếu thông tin định danh email/sub.",
+            )
 
     else:
         raise ApiError(
@@ -618,7 +663,7 @@ async def login_with_google(
     set_session_cookie(response, request, token)
     return {
         "status": "ok",
-        "household": hh_info,
+        "household": _public_household(hh_info),
         "message": f"Đã đăng nhập bằng Google: {hh_info['owner']} ({user_email})!",
     }
 
@@ -657,6 +702,19 @@ async def send_phone_otp(
             code="OTP_PROVIDER_NOT_CONFIGURED",
             message="Hệ thống chưa kết nối cổng gửi mã OTP (Zalo ZNS / SMS). Vui lòng liên hệ quản trị viên hoặc đăng nhập bằng Google.",
         )
+
+    # Prevent SMS/ZNS pumping on unregistered phones for password-reset OTPs
+    if purpose == "reset" and repo.get_user_by_phone(norm_phone) is None:
+        _hash_otp("reset", norm_phone, "000000")
+        channel = "zalo_zns" if (settings.zalo_zns_access_token and settings.zalo_zns_template_id) else (
+            "webhook" if settings.otp_webhook_url else "dev_log"
+        )
+        return {
+            "status": "ok",
+            "channel": channel,
+            "expires_in_seconds": _OTP_TTL_SECONDS,
+            "message": "Nếu số điện thoại đã đăng ký trên Keiki, mã xác thực OTP 6 chữ số đã được gửi (hiệu lực 5 phút).",
+        }
 
     otp_code = _generate_otp_code()
     delivered, channel = await _deliver_otp(norm_phone, otp_code, purpose)
@@ -759,7 +817,7 @@ async def confirm_forgot_password(
             message="Mật khẩu mới phải có từ 8 đến 256 ký tự.",
         )
 
-    _verify_and_consume_otp("reset", norm_phone, payload.otp_code)
+    await _verify_and_consume_otp("reset", norm_phone, payload.otp_code)
 
     user = repo.get_user_by_phone(norm_phone)
     if not user:
@@ -771,7 +829,11 @@ async def confirm_forgot_password(
 
     new_salt, new_hash = await asyncio.to_thread(_hash_password, payload.new_password)
     hid = str(user["household_id"])
-    new_ver = bump_household_token_version(hid)
+    persisted_ver = max(
+        int(user.get("token_version") or 1),
+        repo.get_household_persisted_token_version(hid),
+    )
+    new_ver = bump_household_token_version(hid, min_version=persisted_ver + 1)
     rate_limiter.clear_key(f"acct_fail:{norm_phone}")
 
     updated_user = {
@@ -782,7 +844,7 @@ async def confirm_forgot_password(
     }
     repo.save_user(norm_phone, updated_user)
 
-    hh_info = repo.get_household(hid) or {
+    hh_info = dict(repo.get_household(hid) or {}) or {
         "id": hid,
         "name": "Hộ kinh doanh cá thể",
         "owner": user.get("owner") or "Chủ hộ kinh doanh",
@@ -806,7 +868,7 @@ async def confirm_forgot_password(
     set_session_cookie(response, request, fresh_token)
     return {
         "status": "ok",
-        "household": hh_info,
+        "household": _public_household(hh_info),
         "message": "Đã đặt lại mật khẩu thành công! Các phiên cũ đã bị đăng xuất an toàn.",
     }
 
@@ -819,6 +881,23 @@ async def change_account_password(
     session: dict[str, Any] = Depends(require_session),
 ) -> dict[str, str]:
     hid = str(session.get("hid", ""))
+    pw_fail_key = f"acct_fail:pwchg:{hid}"
+    if settings.enable_rate_limit:
+        pw_blocked, retry_after = rate_limiter.is_blocked(
+            pw_fail_key,
+            limit=_ACCOUNT_MAX_FAILS,
+            window_seconds=_ACCOUNT_LOCK_SECONDS,
+        )
+        if pw_blocked:
+            raise ApiError(
+                status_code=429,
+                code="ACCOUNT_TEMPORARILY_LOCKED",
+                message=(
+                    f"Bạn đã nhập sai mật khẩu hiện tại quá {_ACCOUNT_MAX_FAILS} lần. "
+                    f"Vui lòng thử lại sau {retry_after} giây."
+                ),
+            )
+
     user = repo.get_user_by_household(hid)
     user_key = str(user.get("phone") or "") if user else ""
     if not user_key:
@@ -842,12 +921,14 @@ async def change_account_password(
         user.get("password_hash", ""),
     )
     if not pw_ok:
+        rate_limiter.record_hit(pw_fail_key, _ACCOUNT_LOCK_SECONDS)
         raise ApiError(
             status_code=401,
             code="INVALID_CURRENT_PASSWORD",
             message="Mật khẩu hiện tại không đúng.",
         )
 
+    rate_limiter.clear_key(pw_fail_key)
     if len(payload.new_password or "") < 8 or len(payload.new_password or "") > 256:
         raise ApiError(
             status_code=400,
@@ -856,9 +937,14 @@ async def change_account_password(
         )
 
     new_salt, new_hash = await asyncio.to_thread(_hash_password, payload.new_password)
-    new_ver = bump_household_token_version(hid)
+    # Revoke active session tokens BEFORE bumping version, and read persisted version first to avoid multi-instance downgrade
     for tok in extract_all_tokens(request):
         revoke_session_token(tok)
+    persisted_ver = max(
+        int(user.get("token_version") or 1),
+        repo.get_household_persisted_token_version(hid),
+    )
+    new_ver = bump_household_token_version(hid, min_version=persisted_ver + 1)
 
     updated_user = {
         **user,
@@ -868,10 +954,15 @@ async def change_account_password(
     }
     repo.save_user(user_key, updated_user)
 
-    hh_info = repo.get_household(hid)
-    if hh_info:
-        hh_info["token_version"] = str(new_ver)
-        repo.save_household(hid, hh_info)
+    hh_info = dict(repo.get_household(hid) or {}) or {
+        "id": hid,
+        "name": "Hộ kinh doanh cá thể",
+        "owner": str(session.get("owner") or user.get("owner") or "Chủ hộ"),
+        "phone": str(user.get("display_phone") or user_key),
+        "auth_method": "password",
+    }
+    hh_info["token_version"] = str(new_ver)
+    repo.save_household(hid, hh_info)
 
     fresh_token = create_session_token(
         household_id=hid,

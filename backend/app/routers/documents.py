@@ -7,7 +7,7 @@ from typing import Any
 import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from agent.schemas import DocumentKind, DocumentRef
 from backend.app.core.config import settings
@@ -75,7 +75,7 @@ async def upload_document(
     max_bytes = settings.max_upload_mb * 1024 * 1024
     data = await read_upload_bounded(file, max_bytes)
 
-    is_valid_content, sec_err = validate_file_security(data, raw_mime)
+    is_valid_content, sec_err = await asyncio.to_thread(validate_file_security, data, raw_mime)
     if not is_valid_content:
         raise ApiError(
             status_code=400,
@@ -83,8 +83,21 @@ async def upload_document(
             message=sec_err,
         )
 
+    if raw_mime in ("image/jpeg", "image/png", "image/webp"):
+        data = await asyncio.to_thread(strip_image_exif, data, raw_mime)
+
+    safe_filename = re.sub(r"[^a-zA-Z0-9_\-\.]", "_", file.filename or "upload")[:80]
+
+    doc_id = f"doc_{uuid.uuid4().hex[:16]}"
+    ext = ALLOWED_MIMES.get(raw_mime, ".bin")
+    storage_path = f"{hid}/{doc_id}{ext}"
+    sha256_hex = hashlib.sha256(data).hexdigest()
+
+    await asyncio.to_thread(storage_service.save_bytes, storage_path, data, raw_mime)
+
     allowed, quota = repo.consume_ai_quota(hid, "scan")
     if not allowed:
+        await asyncio.to_thread(storage_service.delete_bytes, storage_path)
         raise ApiError(
             status_code=429,
             code="MONTHLY_AI_QUOTA_EXCEEDED",
@@ -94,18 +107,6 @@ async def upload_document(
                 "Bạn vẫn có thể ghi sổ thủ công không giới hạn tại mục Sổ kế toán."
             ),
         )
-
-    if raw_mime in ("image/jpeg", "image/png", "image/webp"):
-        data = await asyncio.to_thread(strip_image_exif, data, raw_mime)
-
-    safe_filename = re.sub(r"[^a-zA-Z0-9_\-\.]", "_", file.filename or "upload")[:80]
-
-    doc_id = f"doc_{uuid.uuid4().hex[:8]}"
-    ext = ALLOWED_MIMES.get(raw_mime, ".bin")
-    storage_path = f"{hid}/{doc_id}{ext}"
-    sha256_hex = hashlib.sha256(data).hexdigest()
-
-    await asyncio.to_thread(storage_service.save_bytes, storage_path, data, raw_mime)
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     doc_record = DocumentRecord(
@@ -134,7 +135,7 @@ async def upload_document(
 
 
 class VoiceTextRequest(BaseModel):
-    transcript: str
+    transcript: str = Field(max_length=1000)
 
 
 @router.post("/voice-text", status_code=201)
@@ -164,7 +165,7 @@ async def submit_voice_text(
             ),
         )
 
-    doc_id = f"doc_{uuid.uuid4().hex[:8]}"
+    doc_id = f"doc_{uuid.uuid4().hex[:16]}"
     storage_path = f"{hid}/{doc_id}.txt"
     data = clean_transcript.encode("utf-8")
     sha256_hex = hashlib.sha256(data + doc_id.encode()).hexdigest()

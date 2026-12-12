@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import AsyncIterator
+
+logger = logging.getLogger(__name__)
 
 from agent.decide import decide_and_question
 from agent.events import make_event
@@ -41,7 +44,8 @@ async def process_document(
     await asyncio.sleep(0.02)
 
     # Step 2: Quality check
-    if len(doc.data) < 16 and not doc.preset_hint:
+    min_bytes = 128 if doc.kind == "audio" else 16
+    if len(doc.data) < min_bytes and not doc.preset_hint:
         yield make_event(
             seq=seq,
             step="quality_check",
@@ -79,7 +83,7 @@ async def process_document(
             raw_ext = await extract_from_voice(doc, ctx.settings)
         else:
             raw_ext = await extract_from_image(doc, ctx.settings)
-    except Exception as exc:
+    except (ValueError, RuntimeError) as exc:
         err_detail = str(exc).strip() or "Không thể đọc chứng từ tự động."
         yield make_event(
             seq=seq,
@@ -89,23 +93,34 @@ async def process_document(
             data={"code": "EXTRACT_ERROR"},
         )
         return
+    except Exception as exc:
+        logger.warning("Unexpected extraction error (%s): %s", type(exc).__name__, exc)
+        yield make_event(
+            seq=seq,
+            step="error",
+            status="error",
+            message="Không thể đọc chứng từ tự động lúc này. Anh/chị vui lòng thử lại hoặc nhập tay nhé.",
+            data={"code": "EXTRACT_ERROR"},
+        )
+        return
 
-    amount_preview = f"{(raw_ext.amount_vnd or 0):,}".replace(",", ".")
+    # Normalize & sanitize BEFORE broadcasting extracted text in SSE preview events
+    ext = normalize_extraction(raw_ext, reference_date=ctx.settings.reference_date)
+    amount_preview = f"{(ext.amount_vnd or 0):,}".replace(",", ".")
     yield make_event(
         seq=seq,
         step="extract",
         status="ok",
         message=(
-            f"Đã nghe: \"{raw_ext.transcript}\" → Số tiền {amount_preview} đ."
-            if raw_ext.transcript
-            else f"Đã đọc: {raw_ext.counterparty or 'Giao dịch'} — Tổng tiền {amount_preview} đ."
+            f"Đã nghe: \"{ext.transcript}\" → Số tiền {amount_preview} đ."
+            if ext.transcript
+            else f"Đã đọc: {ext.counterparty or 'Giao dịch'} — Tổng tiền {amount_preview} đ."
         ),
     )
     seq += 1
     await asyncio.sleep(0.02)
 
     # Step 4: Normalize currency, dates & tax category
-    ext = normalize_extraction(raw_ext, reference_date=ctx.settings.reference_date)
     category, tax_group = classify_category_and_tax(ext)
     ext = ext.model_copy(update={"category": category, "tax_group": tax_group})
 
@@ -117,11 +132,13 @@ async def process_document(
         "kinh_doanh_khac": "Hoạt động kinh doanh khác (3%)",
         "khong_tinh_thue": "Chi phí sản xuất kinh doanh (S2c-HKD)",
     }
+    date_label = ext.date or "chưa rõ ngày"
+    type_label = tax_group_labels.get(tax_group, tax_group) if ext.type else "chưa rõ loại thu/chi"
     yield make_event(
         seq=seq,
         step="normalize",
         status="ok",
-        message=f"Chuẩn hóa ngày {ext.date}, phân loại: {tax_group_labels.get(tax_group, tax_group)}.",
+        message=f"Chuẩn hóa ngày {date_label}, phân loại: {type_label}.",
     )
     seq += 1
     await asyncio.sleep(0.02)
@@ -155,12 +172,15 @@ async def process_document(
 
     if warnings:
         for w in warnings:
+            ev_data: dict[str, object] = {"warning_code": w.code}
+            if w.code in ("DUPLICATE", "CROSS_DUPLICATE") and duplicate_of_id:
+                ev_data["duplicate_of_id"] = duplicate_of_id
             yield make_event(
                 seq=seq,
                 step="validate",
                 status="warn",
                 message=w.message,
-                data={"warning_code": w.code, "duplicate_of_id": duplicate_of_id},
+                data=ev_data,
             )
             seq += 1
             await asyncio.sleep(0.02)

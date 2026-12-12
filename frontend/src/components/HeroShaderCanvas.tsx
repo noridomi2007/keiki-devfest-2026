@@ -173,7 +173,10 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
     let elapsed = 0;
     let lastStamp = performance.now();
 
+    let contextLost = false;
+
     const resize = () => {
+      if (contextLost) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const rect = container.getBoundingClientRect();
       const width = Math.max(1, Math.floor(rect.width * dpr));
@@ -182,10 +185,14 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
         canvas.width = width;
         canvas.height = height;
         gl.viewport(0, 0, width, height);
+        if (pausedRef.current || !inViewport) {
+          drawFrame(performance.now());
+        }
       }
     };
 
     const drawFrame = (now: number) => {
+      if (contextLost) return;
       const dt = Math.min(0.05, Math.max(0, (now - lastStamp) / 1000));
       lastStamp = now;
 
@@ -253,7 +260,15 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
       }
     };
 
+    const onContextLost = (ev: Event) => {
+      ev.preventDefault();
+      contextLost = true;
+      window.cancelAnimationFrame(rafId);
+      setSupported(false);
+    };
+
     observer.observe(container);
+    canvas.addEventListener('webglcontextlost', onContextLost, false);
     window.addEventListener('resize', resize);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     document.addEventListener('visibilitychange', onVisibility);
@@ -263,13 +278,16 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
       drawOnceRef.current = null;
       window.cancelAnimationFrame(rafId);
       observer.disconnect();
+      canvas.removeEventListener('webglcontextlost', onContextLost);
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('visibilitychange', onVisibility);
-      gl.deleteBuffer(buffer);
-      gl.deleteProgram(program);
-      gl.deleteShader(vs);
-      gl.deleteShader(fs);
+      if (!contextLost) {
+        gl.deleteBuffer(buffer);
+        gl.deleteProgram(program);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+      }
     };
   }, []);
 
@@ -293,10 +311,10 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
         onClick={() => setPaused((p) => !p)}
         aria-label={paused ? 'Chạy chuyển động nền Hero' : 'Tạm dừng chuyển động nền Hero'}
         title={paused ? 'Chạy chuyển động nền' : 'Tạm dừng chuyển động nền'}
-        className="pointer-events-auto absolute top-3 right-4 z-20 hidden items-center gap-1.5 rounded-full border border-border bg-card/90 px-3 py-1.5 text-xs font-semibold text-muted-foreground shadow-xs transition hover:border-[#2E2396]/40 hover:text-foreground sm:inline-flex"
+        className="pointer-events-auto absolute top-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-border bg-card/90 px-2.5 py-1 text-xs font-semibold text-muted-foreground shadow-xs transition hover:border-[#2E2396]/40 hover:text-foreground sm:right-4 sm:px-3 sm:py-1.5"
       >
         <AppIcon name={paused ? 'play_arrow' : 'pause'} className="text-xs text-[#2E2396] dark:text-indigo-400" />
-        <span>{paused ? 'Chạy nền' : 'Dừng nền'}</span>
+        <span className="hidden sm:inline">{paused ? 'Chạy nền' : 'Dừng nền'}</span>
       </button>
     </div>
   );

@@ -25,7 +25,7 @@ const STEP_LABELS: Record<string, string> = {
   normalize: '4. Chuẩn hóa tiền tệ VND & phân loại thuế',
   validate: '5. Kiểm toán tổng tiền, lịch sử giá & trùng chéo',
   decide: '6. Ra quyết định kế toán',
-  save: '7. Lưu vào sổ Firestore',
+  save: '7. Ghi vào sổ kế toán bảo mật',
   done: '8. Hoàn tất',
 };
 
@@ -135,7 +135,12 @@ export function AgentTimeline({
                     {resultTransaction.counterparty || 'Giao dịch mới'}
                   </p>
                   <p className="tabular-nums text-xl font-extrabold text-[#2E2396] dark:text-indigo-300">
-                    {formatVnd(resultTransaction.amount_vnd)}
+                    {resultTransaction.amount_vnd === 1000 &&
+                    resultTransaction.warnings?.some(
+                      (w) => w.code === 'MISSING_FIELD' && w.message.includes('số tiền')
+                    )
+                      ? 'Chưa rõ số tiền'
+                      : formatVnd(resultTransaction.amount_vnd)}
                   </p>
                 </div>
 

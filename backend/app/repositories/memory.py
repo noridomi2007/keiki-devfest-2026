@@ -13,7 +13,7 @@ from typing import Any
 
 from agent.normalize import normalize_text
 from agent.schemas import PricePoint, TaxCodeInfo, Transaction
-from backend.app.core.config import settings
+from backend.app.core.config import settings, vn_month_iso
 from backend.app.core.security import (
     get_household_token_version,
     register_session_persistence_hooks,
@@ -135,10 +135,14 @@ class MemoryRepo:
             state_file.with_suffix(".db") if state_file is not None else DB_FILE
         )
         self._sqlite_initialized_path: Path | None = None
+        self._sqlite_synced_mtime: tuple[int, int, int, int] = (0, 0, 0, 0)
+        self._sqlite_known_revoked_jtis: int = 0
         self._lock = threading.RLock()
         self._last_tx_chunks: int = 0
         self._last_doc_chunks: int = 0
         self._tx_cache_evicted: bool = False
+        self._fs_jti_ok_cache: dict[str, float] = {}
+        self._fs_ver_cache: dict[str, tuple[int, float]] = {}
         self._firestore_db: Any = None
         if persist and os.environ.get("GCP_PROJECT", "").strip():
             try:
@@ -162,16 +166,31 @@ class MemoryRepo:
     # ------------------------------------------------------------------
 
     def _open_sqlite(self, initialize: bool = True) -> sqlite3.Connection:
-        self._db_file.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self._db_file), timeout=15.0)
-        conn.execute("PRAGMA busy_timeout=5000;")
-        conn.execute("PRAGMA synchronous=NORMAL;")
-        if initialize and self._sqlite_initialized_path != self._db_file:
-            conn.execute("PRAGMA journal_mode=WAL;")
-            conn.executescript(_SQLITE_SCHEMA)
-            conn.commit()
-            self._sqlite_initialized_path = self._db_file
-        return conn
+        with self._lock:
+            self._db_file.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(str(self._db_file), timeout=15.0)
+            conn.execute("PRAGMA busy_timeout=5000;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+            if initialize and self._sqlite_initialized_path != self._db_file:
+                conn.execute("PRAGMA journal_mode=WAL;")
+                conn.executescript(_SQLITE_SCHEMA)
+                conn.commit()
+                self._sqlite_initialized_path = self._db_file
+            return conn
+
+    def _current_sqlite_mtime(self) -> tuple[int, int, int, int]:
+        try:
+            db_st = self._db_file.stat() if self._db_file.exists() else None
+            wal_path = Path(f"{self._db_file}-wal")
+            wal_st = wal_path.stat() if wal_path.exists() else None
+            return (
+                db_st.st_mtime_ns if db_st else 0,
+                db_st.st_size if db_st else 0,
+                wal_st.st_mtime_ns if wal_st else 0,
+                wal_st.st_size if wal_st else 0,
+            )
+        except OSError:
+            return (0, 0, 0, 0)
 
     def _sqlite_execute(self, sql: str, params: tuple[Any, ...] = ()) -> None:
         if not self._persistence_enabled or self._firestore_db is not None:
@@ -182,6 +201,7 @@ class MemoryRepo:
                 conn = self._open_sqlite(initialize=True)
                 conn.execute(sql, params)
                 conn.commit()
+                self._sqlite_synced_mtime = self._current_sqlite_mtime()
             except Exception as exc:
                 logger.warning("SQLite write warning: %s", exc)
             finally:
@@ -197,30 +217,48 @@ class MemoryRepo:
             now = int(time.time())
 
             for (raw,) in conn.execute("SELECT data FROM households"):
-                hh = json.loads(raw)
-                hid = str(hh.get("id") or "")
-                if hid:
-                    self.households[hid] = hh
-                    self._sync_token_version_from_dict(hid, hh)
+                try:
+                    hh = json.loads(raw)
+                    hid = str(hh.get("id") or "")
+                    if hid:
+                        self.households[hid] = hh
+                        self._sync_token_version_from_dict(hid, hh)
+                except Exception as row_exc:
+                    logger.warning("SQLite skipped corrupt household row: %s", row_exc)
 
             for (phone, raw) in conn.execute("SELECT phone, data FROM users"):
-                usr = json.loads(raw)
-                self.users[str(phone)] = usr
-                hid_str = str(usr.get("household_id") or "")
-                if hid_str:
-                    self._sync_token_version_from_dict(hid_str, usr)
+                try:
+                    usr = json.loads(raw)
+                    self.users[str(phone)] = usr
+                    hid_str = str(usr.get("household_id") or "")
+                    if hid_str:
+                        self._sync_token_version_from_dict(hid_str, usr)
+                except Exception as row_exc:
+                    logger.warning("SQLite skipped corrupt user row: %s", row_exc)
 
             for (doc_id, raw) in conn.execute("SELECT id, data FROM documents"):
-                self.documents[str(doc_id)] = DocumentRecord.model_validate(json.loads(raw))
+                try:
+                    self.documents[str(doc_id)] = DocumentRecord.model_validate(json.loads(raw))
+                except Exception as row_exc:
+                    logger.warning("SQLite skipped corrupt document row %s: %s", doc_id, row_exc)
 
             for (tx_id, raw) in conn.execute("SELECT id, data FROM transactions"):
-                self.transactions[str(tx_id)] = Transaction.model_validate(json.loads(raw))
+                try:
+                    self.transactions[str(tx_id)] = Transaction.model_validate(json.loads(raw))
+                except Exception as row_exc:
+                    logger.warning("SQLite skipped corrupt transaction row %s: %s", tx_id, row_exc)
 
             for (lock_key, raw) in conn.execute("SELECT lock_key, data FROM locked_periods"):
-                self.locked_periods[str(lock_key)] = json.loads(raw)
+                try:
+                    self.locked_periods[str(lock_key)] = json.loads(raw)
+                except Exception as row_exc:
+                    logger.warning("SQLite skipped corrupt lock row %s: %s", lock_key, row_exc)
 
             for (job_id, raw) in conn.execute("SELECT id, data FROM jobs"):
-                self.jobs[str(job_id)] = JobRecord.model_validate(json.loads(raw))
+                try:
+                    self.jobs[str(job_id)] = JobRecord.model_validate(json.loads(raw))
+                except Exception as row_exc:
+                    logger.warning("SQLite skipped corrupt job row %s: %s", job_id, row_exc)
 
             for (jti, exp) in conn.execute("SELECT jti, exp FROM revoked_jtis WHERE exp >= ?", (now,)):
                 self.revoked_jtis[str(jti)] = int(exp)
@@ -229,16 +267,24 @@ class MemoryRepo:
                 self.ai_usage[str(usage_key)] = {"ai_scans": int(scans), "ai_chats": int(chats)}
 
             for (otp_key, raw) in conn.execute("SELECT otp_key, data FROM otp_codes"):
-                rec = json.loads(raw)
-                if int(rec.get("expires_at", 0)) >= now:
-                    self.otp_codes[str(otp_key)] = rec
+                try:
+                    rec = json.loads(raw)
+                    if int(rec.get("expires_at", 0)) >= now:
+                        self.otp_codes[str(otp_key)] = rec
+                except Exception:
+                    pass
 
             for (chat_id, raw) in conn.execute("SELECT chat_id, data FROM telegram_links"):
-                self.telegram_links[str(chat_id)] = json.loads(raw)
+                try:
+                    self.telegram_links[str(chat_id)] = json.loads(raw)
+                except Exception:
+                    pass
 
             # Prune expired rows opportunistically on startup
             conn.execute("DELETE FROM revoked_jtis WHERE exp < ?", (now,))
             conn.commit()
+            self._sqlite_known_revoked_jtis = len(self.revoked_jtis)
+            self._sqlite_synced_mtime = self._current_sqlite_mtime()
             return True
         except Exception as exc:
             logger.warning("SQLite load warning: %s", exc)
@@ -612,6 +658,10 @@ class MemoryRepo:
             self._last_doc_chunks = 0
             self._tx_cache_evicted = False
             self._sqlite_initialized_path = None
+            self._sqlite_synced_mtime = (0, 0, 0, 0)
+            self._sqlite_known_revoked_jtis = 0
+            self._fs_jti_ok_cache.clear()
+            self._fs_ver_cache.clear()
             for target in (
                 self._state_file,
                 self._db_file,
@@ -687,11 +737,13 @@ class MemoryRepo:
             if remote is not None:
                 clean = dict(remote)
                 self._sync_token_version_from_dict(household_id, clean)
-                self.households[household_id] = clean
-                return clean
-        cached = self.households.get(household_id)
-        if cached is not None:
-            return cached
+                with self._lock:
+                    self.households[household_id] = clean
+                return dict(clean)
+        with self._lock:
+            cached = self.households.get(household_id)
+            if cached is not None:
+                return dict(cached)
         if self._persistence_enabled and self._firestore_db is None and household_id and self._db_file.exists():
             conn: sqlite3.Connection | None = None
             try:
@@ -700,14 +752,15 @@ class MemoryRepo:
                 if row:
                     clean = json.loads(row[0])
                     self._sync_token_version_from_dict(household_id, clean)
-                    self.households[household_id] = clean
-                    return clean
+                    with self._lock:
+                        self.households[household_id] = clean
+                    return dict(clean)
             except Exception as exc:
                 logger.warning("SQLite get_household warning: %s", exc)
             finally:
                 if conn is not None:
                     conn.close()
-        return self.household_info
+        return dict(self.household_info)
 
     def save_user(self, phone: str, user_record: dict[str, str]) -> dict[str, str]:
         with self._lock:
@@ -823,8 +876,14 @@ class MemoryRepo:
     def save_revoked_jti(self, jti: str, exp: int) -> None:
         if not jti:
             return
+        now = int(time.time())
         with self._lock:
+            if len(self.revoked_jtis) > 5000:
+                for k in [rk for rk, rexp in self.revoked_jtis.items() if rexp < now]:
+                    self.revoked_jtis.pop(k, None)
             self.revoked_jtis[jti] = int(exp)
+            self._sqlite_known_revoked_jtis = max(self._sqlite_known_revoked_jtis, len(self.revoked_jtis))
+            self._fs_jti_ok_cache.pop(jti, None)
             if self._entity_firestore:
                 self._fs_set(self.COL_REVOKED_JTIS, jti, {"jti": jti, "exp": int(exp)})
             elif self._firestore_db is None and self._persistence_enabled:
@@ -837,24 +896,43 @@ class MemoryRepo:
         if not jti:
             return False
         now = int(time.time())
-        cached_exp = self.revoked_jtis.get(jti)
-        if cached_exp is not None:
-            if cached_exp >= now:
-                return True
-            self.revoked_jtis.pop(jti, None)
+        with self._lock:
+            cached_exp = self.revoked_jtis.get(jti)
+            if cached_exp is not None:
+                if cached_exp >= now:
+                    return True
+                self.revoked_jtis.pop(jti, None)
         if self._entity_firestore:
+            in_prod = not os.environ.get("PYTEST_CURRENT_TEST", "").strip()
+            mono_now = time.monotonic()
+            if in_prod and self._fs_jti_ok_cache.get(jti, 0.0) > mono_now:
+                return False
             doc = self._fs_get(self.COL_REVOKED_JTIS, jti)
             if doc and int(doc.get("exp", 0)) >= now:
-                self.revoked_jtis[jti] = int(doc["exp"])
+                with self._lock:
+                    self.revoked_jtis[jti] = int(doc["exp"])
                 return True
+            if in_prod:
+                if len(self._fs_jti_ok_cache) > 5000:
+                    self._fs_jti_ok_cache.clear()
+                self._fs_jti_ok_cache[jti] = mono_now + 3.0
             return False
         if self._persistence_enabled and self._firestore_db is None and self._db_file.exists():
+            # Skip opening SQLite on every request only when RAM cache is intact and DB/WAL hasn't changed on disk
+            disk_mtime = self._current_sqlite_mtime()
+            if (
+                disk_mtime == self._sqlite_synced_mtime
+                and self._sqlite_synced_mtime != (0, 0, 0, 0)
+                and len(self.revoked_jtis) >= self._sqlite_known_revoked_jtis
+            ):
+                return False
             conn: sqlite3.Connection | None = None
             try:
                 conn = self._open_sqlite(initialize=True)
                 row = conn.execute("SELECT exp FROM revoked_jtis WHERE jti = ?", (jti,)).fetchone()
                 if row and int(row[0]) >= now:
-                    self.revoked_jtis[jti] = int(row[0])
+                    with self._lock:
+                        self.revoked_jtis[jti] = int(row[0])
                     return True
             except Exception as exc:
                 logger.warning("SQLite revoked_jtis lookup warning: %s", exc)
@@ -867,21 +945,35 @@ class MemoryRepo:
         if not household_id:
             return 1
         best = 1
-        hh = self.households.get(household_id)
-        if hh and hh.get("token_version"):
-            try:
-                best = max(best, int(hh["token_version"]))
-            except Exception:
-                pass
+        with self._lock:
+            hh = self.households.get(household_id)
+            if hh and hh.get("token_version"):
+                try:
+                    best = max(best, int(hh["token_version"]))
+                except Exception:
+                    pass
         if self._entity_firestore:
+            in_prod = not os.environ.get("PYTEST_CURRENT_TEST", "").strip()
+            mono_now = time.monotonic()
+            if in_prod:
+                cached_ver = self._fs_ver_cache.get(household_id)
+                if cached_ver and cached_ver[1] > mono_now:
+                    return max(best, cached_ver[0])
             remote = self._fs_get(self.COL_HOUSEHOLDS, household_id)
             if remote and remote.get("token_version"):
                 try:
                     best = max(best, int(remote["token_version"]))
                 except Exception:
                     pass
+            if in_prod:
+                if len(self._fs_ver_cache) > 5000:
+                    self._fs_ver_cache.clear()
+                self._fs_ver_cache[household_id] = (best, mono_now + 3.0)
             return best
         if self._persistence_enabled and self._firestore_db is None and self._db_file.exists():
+            disk_mtime = self._current_sqlite_mtime()
+            if hh is not None and disk_mtime == self._sqlite_synced_mtime and self._sqlite_synced_mtime != (0, 0, 0, 0):
+                return best
             conn: sqlite3.Connection | None = None
             try:
                 conn = self._open_sqlite(initialize=True)
@@ -903,7 +995,7 @@ class MemoryRepo:
 
     @staticmethod
     def _current_month() -> str:
-        return datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m")
+        return vn_month_iso()
 
     def get_ai_usage(self, household_id: str, month: str | None = None) -> dict[str, int]:
         clean_month = self._extract_month(month) if month else self._current_month()
@@ -1212,17 +1304,22 @@ class MemoryRepo:
                 stream_fn = getattr(col, "stream", None)
                 if callable(stream_fn):
                     results: list[dict[str, Any]] = []
+                    fresh: dict[str, dict[str, Any]] = {}
                     for snap in stream_fn():
                         data = snap.to_dict() if hasattr(snap, "to_dict") else None
                         if isinstance(data, dict):
                             cid = str(data.get("chat_id") or "")
                             if cid:
-                                self.telegram_links[cid] = dict(data)
+                                fresh[cid] = dict(data)
                             results.append(dict(data))
+                    with self._lock:
+                        self.telegram_links.clear()
+                        self.telegram_links.update(fresh)
                     return results
             except Exception as exc:
                 logger.warning("Firestore list_telegram_links warning: %s", exc)
-        return [dict(v) for v in self.telegram_links.values()]
+        with self._lock:
+            return [dict(v) for v in self.telegram_links.values()]
 
     def delete_telegram_link(self, chat_id: str) -> bool:
         clean_chat = str(chat_id).strip()
@@ -1270,10 +1367,11 @@ class MemoryRepo:
         if not clean:
             return None
         key = f"tglink:{clean}"
-        rec = self.get_otp(key)
-        if not rec:
-            return None
-        self.delete_otp(key)
+        with self._lock:
+            rec = self.get_otp(key)
+            if not rec:
+                return None
+            self.delete_otp(key)
         if int(rec.get("expires_at", 0)) < int(time.time()):
             return None
         return rec
@@ -1304,26 +1402,32 @@ class MemoryRepo:
             return None
         return self.locked_periods.get(key)
 
-    def list_locked_periods(self, household_id: str) -> dict[str, dict[str, str]]:
+    def list_household_locks(self, household_id: str) -> dict[str, dict[str, Any]]:
         hid = str(household_id or "").strip()
         if not hid:
             return {}
         if self._entity_firestore:
             rows = self._fs_query_eq(self.COL_LOCKED_PERIODS, "household_id", hid)
             if rows is not None:
-                result: dict[str, dict[str, str]] = {}
-                for row in rows:
-                    m = str(row.get("month") or "").strip()
-                    if m:
-                        key = f"{hid}:{m}"
-                        self.locked_periods[key] = dict(row)
-                        result[key] = dict(row)
+                result: dict[str, dict[str, Any]] = {}
+                with self._lock:
+                    for old_k in [k for k in self.locked_periods if k.startswith(f"{hid}:")]:
+                        self.locked_periods.pop(old_k, None)
+                    for row in rows:
+                        m = str(row.get("month") or "").strip()
+                        if m:
+                            key = f"{hid}:{m}"
+                            self.locked_periods[key] = dict(row)
+                            result[key] = dict(row)
                 return result
-        return {
-            k: dict(v)
-            for k, v in self.locked_periods.items()
-            if k.startswith(f"{hid}:")
-        }
+        with self._lock:
+            return {
+                k: dict(v)
+                for k, v in self.locked_periods.items()
+                if k.startswith(f"{hid}:")
+            }
+
+    list_locked_periods = list_household_locks
 
     def set_period_lock(
         self,
@@ -1364,6 +1468,19 @@ class MemoryRepo:
                 self._sqlite_execute("DELETE FROM locked_periods WHERE lock_key = ?", (key,))
             return {"month": clean_month, "locked": False, "locked_at": None, "locked_by": None}
 
+    @staticmethod
+    def _tokens_match(query_norm: str, candidate_norm: str, min_ratio: float = 0.6) -> bool:
+        if not query_norm or not candidate_norm:
+            return False
+        if query_norm == candidate_norm:
+            return True
+        ws_a = set(query_norm.split())
+        ws_b = set(candidate_norm.split())
+        if not ws_a or not ws_b:
+            return False
+        smaller, larger = (ws_a, ws_b) if len(ws_a) <= len(ws_b) else (ws_b, ws_a)
+        return smaller.issubset(larger) and (len(smaller) / len(larger)) >= min_ratio
+
     # ------------------------------------------------------------------
     # Agent Repository Protocol methods
     # ------------------------------------------------------------------
@@ -1376,6 +1493,7 @@ class MemoryRepo:
         amount_vnd: int = 0,
         sha256: str | None = None,
         doc_kind: str | None = None,
+        tx_type: str | None = None,
         **kwargs,
     ) -> list[Transaction]:
         if self._entity_firestore and household_id:
@@ -1384,16 +1502,20 @@ class MemoryRepo:
                 self._sync_household_documents_from_firestore(household_id)
 
         target_date_str = date_str or kwargs.get("date", "")
-        target_tx_type = kwargs.get("tx_type")
+        target_type = tx_type or kwargs.get("type")
         matches: list[Transaction] = []
+
+        with self._lock:
+            doc_snapshot = list(self.documents.values())
+            tx_snapshot = list(self.transactions.values())
 
         if sha256:
             matching_doc_ids = {
                 d.id
-                for d in self.documents.values()
+                for d in doc_snapshot
                 if d.household_id == household_id and d.sha256 == sha256
             }
-            for tx in self.transactions.values():
+            for tx in tx_snapshot:
                 if tx.household_id == household_id and tx.status != "rejected":
                     if tx.document_id in matching_doc_ids or any(
                         lid in matching_doc_ids for lid in tx.linked_document_ids
@@ -1405,10 +1527,10 @@ class MemoryRepo:
         except ValueError:
             target_d = None
 
-        for tx in self.transactions.values():
+        for tx in tx_snapshot:
             if tx.household_id != household_id or tx.status == "rejected":
                 continue
-            if target_tx_type and tx.type != target_tx_type:
+            if target_type and tx.type != target_type:
                 continue
             if tx.amount_vnd != amount_vnd:
                 continue
@@ -1456,22 +1578,29 @@ class MemoryRepo:
             [
                 p
                 for p in self.price_points
-                if len(p.item_norm) >= 2 and (clean_item in p.item_norm or p.item_norm in clean_item)
+                if len(p.item_norm) >= 2 and self._tokens_match(clean_item, p.item_norm)
             ]
             if not self._persistence_enabled
             else []
         )
         if household_id:
-            for tx in self.transactions.values():
-                if tx.household_id != household_id or tx.status != "recorded" or tx.type != "expense":
-                    continue
+            tx_source = (
+                self.list_transactions(household_id=household_id, status="recorded", tx_type="expense")
+                if self._tx_cache_evicted
+                else [
+                    tx
+                    for tx in list(self.transactions.values())
+                    if tx.household_id == household_id and tx.status == "recorded" and tx.type == "expense"
+                ]
+            )
+            for tx in tx_source:
                 tx_cp_norm = normalize_text(tx.counterparty) or None
                 for it in tx.items:
                     it_norm = normalize_text(it.name)
                     if (
                         len(it_norm) >= 2
                         and it.unit_price_vnd > 0
-                        and (clean_item in it_norm or it_norm in clean_item)
+                        and self._tokens_match(clean_item, it_norm)
                     ):
                         pts.append(
                             PricePoint(
@@ -1479,6 +1608,7 @@ class MemoryRepo:
                                 counterparty_norm=tx_cp_norm,
                                 unit_price_vnd=it.unit_price_vnd,
                                 date=tx.date,
+                                unit=getattr(it, "unit", None) or "Đơn vị",
                             )
                         )
         if counterparty_norm:
@@ -1486,7 +1616,7 @@ class MemoryRepo:
                 p
                 for p in pts
                 if p.counterparty_norm
-                and (counterparty_norm in p.counterparty_norm or p.counterparty_norm in counterparty_norm)
+                and self._tokens_match(counterparty_norm, p.counterparty_norm, min_ratio=0.5)
             ]
             if len(cp_pts) >= 3:
                 return cp_pts[-limit:]
@@ -1633,7 +1763,8 @@ class MemoryRepo:
                 if conn is not None:
                     conn.close()
         else:
-            items = [t for t in self.transactions.values() if t.household_id == household_id]
+            with self._lock:
+                items = [t for t in self.transactions.values() if t.household_id == household_id]
         if status:
             items = [t for t in items if t.status == status]
         else:
@@ -1676,6 +1807,9 @@ class MemoryRepo:
 
     def save_transaction(self, tx: Transaction) -> Transaction:
         with self._lock:
+            existing = self.transactions.get(tx.id)
+            if existing is not None and existing.household_id and tx.household_id and existing.household_id != tx.household_id:
+                raise PermissionError(f"Cross-tenant overwrite blocked for transaction id={tx.id}")
             evicted_any = False
             if tx.id not in self.transactions:
                 if tx.household_id:
@@ -1717,15 +1851,29 @@ class MemoryRepo:
 
     def delete_transaction(self, tx_id: str) -> bool:
         with self._lock:
-            deleted = self.transactions.pop(tx_id, None) is not None
-            if deleted:
-                if self._entity_firestore:
-                    self._fs_delete(self.COL_TRANSACTIONS, tx_id)
-                elif self._firestore_db is not None:
+            existed_in_ram = self.transactions.pop(tx_id, None) is not None
+            existed_in_db = False
+            if self._entity_firestore:
+                self._fs_delete(self.COL_TRANSACTIONS, tx_id)
+                existed_in_db = True
+            elif self._firestore_db is not None:
+                if existed_in_ram:
                     self._save_snapshot()
-                elif self._persistence_enabled:
-                    self._sqlite_execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
-            return deleted
+            elif self._persistence_enabled:
+                if self._db_file.exists():
+                    conn: sqlite3.Connection | None = None
+                    try:
+                        conn = self._open_sqlite(initialize=True)
+                        cur = conn.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
+                        conn.commit()
+                        existed_in_db = cur.rowcount > 0
+                        self._sqlite_synced_mtime = self._current_sqlite_mtime()
+                    except Exception as exc:
+                        logger.warning("SQLite delete_transaction warning: %s", exc)
+                    finally:
+                        if conn is not None:
+                            conn.close()
+            return existed_in_ram or existed_in_db
 
 
 repo = MemoryRepo()

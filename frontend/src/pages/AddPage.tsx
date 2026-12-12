@@ -11,13 +11,17 @@ import { AppIcon } from '@/components/AppIcon';
 
 interface AddPageProps {
   quota?: QuotaSummary | null;
+  geminiConfigured?: boolean;
   onTransactionCreated: (tx?: Transaction) => void;
   onOpenReviewTab: () => void;
   onOpenLedgerTab: () => void;
 }
 
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+
 export function AddPage({
   quota,
+  geminiConfigured,
   onTransactionCreated,
   onOpenReviewTab,
   onOpenLedgerTab,
@@ -30,6 +34,7 @@ export function AddPage({
   const [isRecording, setIsRecording] = useState(false);
   const [spokenText, setSpokenText] = useState('');
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const receiptGalleryInputRef = useRef<HTMLInputElement | null>(null);
   const transferInputRef = useRef<HTMLInputElement | null>(null);
@@ -41,8 +46,12 @@ export function AddPage({
   useEffect(() => {
     return () => {
       try {
-        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-          mediaRecorderRef.current.stop();
+        if (mediaRecorderRef.current) {
+          mediaRecorderRef.current.ondataavailable = null;
+          mediaRecorderRef.current.onstop = null;
+          if (mediaRecorderRef.current.state !== 'inactive') {
+            mediaRecorderRef.current.stop();
+          }
         }
       } catch {
         // ignore stop errors on unmount
@@ -62,6 +71,10 @@ export function AddPage({
     async (file: File | Blob, kind: DocumentKind, filename?: string) => {
       setErrorMsg(null);
       setInfoMsg(null);
+      if (file.size > MAX_UPLOAD_BYTES) {
+        setErrorMsg('Tệp vượt quá giới hạn tối đa 8 MB. Vui lòng chụp lại hoặc giảm dung lượng tệp.');
+        return;
+      }
       setIsUploading(true);
       try {
         const res = await api.uploadDocument(file, kind, filename);
@@ -75,10 +88,19 @@ export function AddPage({
     []
   );
 
-  // Listen for Ctrl+V clipboard image paste anywhere on AddPage
+  // Listen for Ctrl+V clipboard image paste only when AddPage is visible and no modal/text input is active
   useEffect(() => {
     const handlePaste = async (e: ClipboardEvent) => {
       if (isUploading || isRunning) return;
+      if (!containerRef.current || containerRef.current.offsetParent === null) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
+      ) {
+        return;
+      }
       const items = e.clipboardData?.items;
       if (!items) return;
       for (const item of Array.from(items)) {
@@ -210,7 +232,7 @@ export function AddPage({
   };
 
   return (
-    <div className="space-y-5">
+    <div ref={containerRef} className="space-y-5">
       <Card className="gap-0 py-0">
         <CardContent className="p-5 sm:p-6">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
@@ -255,12 +277,24 @@ export function AddPage({
             </div>
           )}
 
+          {geminiConfigured === false && (
+            <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-50/90 p-3 text-xs font-medium text-[#92400E] dark:border-amber-500/35 dark:bg-amber-950/50 dark:text-amber-300">
+              <AppIcon name="key" className="mt-0.5 shrink-0 text-sm" />
+              <span>
+                Chế độ OCR ảnh &amp; file ghi âm đang tạm nghỉ vì chưa điền{' '}
+                <code className="font-mono font-bold">GEMINI_API_KEY</code> trong{' '}
+                <code className="font-mono">backend/.env</code>. Bạn vẫn có thể thử{' '}
+                <strong>Ghi sổ bằng câu nói văn bản</strong> hoặc nhập tay bên Sổ kế toán.
+              </span>
+            </div>
+          )}
+
           {/* 3 Big Primary Action Buttons */}
           <div className="grid grid-cols-1 gap-3.5">
             <input
               ref={receiptInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               capture="environment"
               className="hidden"
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
@@ -272,7 +306,7 @@ export function AddPage({
             <input
               ref={receiptGalleryInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               className="hidden"
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                 const f = e.target.files?.[0];
@@ -337,7 +371,7 @@ export function AddPage({
             <input
               ref={transferInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               className="hidden"
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                 const f = e.target.files?.[0];

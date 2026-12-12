@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal, Protocol, runtime_checkable
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 TransactionType = Literal["revenue", "expense"]
@@ -46,11 +46,23 @@ WarningCode = Literal[
 WarningSeverity = Literal["high", "medium", "info"]
 
 
+_UNIT_SENTINELS = {"null", "none", "n/a", "na", "-", "—", "undefined"}
+
+
 class Item(BaseModel):
     name: str = Field(min_length=1, max_length=240)
+    unit: str = Field(default="Đơn vị", min_length=1, max_length=40)
     quantity: float = Field(default=1.0, ge=0.0, le=1_000_000.0, allow_inf_nan=False)
     unit_price_vnd: int = Field(ge=0, le=100_000_000_000)
     line_total_vnd: int = Field(ge=0, le=100_000_000_000)
+
+    @field_validator("unit", mode="before")
+    @classmethod
+    def _coerce_unit(cls, val: Any) -> str:
+        s = str(val).strip() if val is not None else ""
+        if not s or s.lower() in _UNIT_SENTINELS:
+            return "Đơn vị"
+        return s[:40]
 
 
 class Warning(BaseModel):
@@ -75,7 +87,7 @@ class ExtractionResult(BaseModel):
     amount_vnd: int | None = None
     counterparty: str | None = None
     tax_code: str | None = None
-    items: list[Item] = Field(default_factory=list)
+    items: list[Item] = Field(default_factory=list, max_length=100)
     transcript: str | None = None
     confidence: ConfidenceScores = Field(default_factory=ConfidenceScores)
     clarification_question: str | None = None
@@ -100,10 +112,10 @@ class Transaction(BaseModel):
     category: CategoryType | None = None
     tax_group: TaxGroupType = "khong_tinh_thue"
     payment_method: PaymentMethodType = "unknown"
-    amount_vnd: int = Field(gt=0)
+    amount_vnd: int = Field(gt=0, le=100_000_000_000)
     counterparty: str | None = None
     tax_code: str | None = None
-    items: list[Item] = Field(default_factory=list)
+    items: list[Item] = Field(default_factory=list, max_length=100)
     transcript: str | None = None
     confidence: dict[str, float] = Field(default_factory=dict)
     status: TransactionStatus = "needs_review"
@@ -120,6 +132,7 @@ class PricePoint(BaseModel):
     counterparty_norm: str | None = None
     unit_price_vnd: int
     date: str
+    unit: str = "Đơn vị"
 
 
 class TaxCodeInfo(BaseModel):
@@ -178,6 +191,7 @@ class Repository(Protocol):
         amount_vnd: int,
         sha256: str | None,
         doc_kind: str | None = None,
+        tx_type: str | None = None,
     ) -> list[Transaction]: ...
 
     async def price_history(

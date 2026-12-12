@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -16,6 +16,7 @@ declare global {
             client_id: string;
             scope: string;
             callback: (resp: { access_token?: string; error?: string }) => void;
+            error_callback?: (err: { type?: string; message?: string }) => void;
           }) => { requestAccessToken: (overrideConfig?: { prompt?: string }) => void };
         };
       };
@@ -58,32 +59,47 @@ export function AuthPanel({
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const [googleClientId, setGoogleClientId] = useState(DEFAULT_GOOGLE_CLIENT_ID);
+  const [googleEnabled, setGoogleEnabled] = useState(true);
   const [requireRegisterOtp, setRequireRegisterOtp] = useState(false);
-  const [otpProviderConfigured, setOtpProviderConfigured] = useState(true);
+  const [otpProviderConfigured, setOtpProviderConfigured] = useState(false);
   const [registerOtp, setRegisterOtp] = useState('');
   const [otpSending, setOtpSending] = useState(false);
+  const gsiPollTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setAuthMode(initialMode);
   }, [initialMode]);
 
   useEffect(() => {
-    ensureGoogleScriptLoaded();
+    let active = true;
+    if (variant === 'page') {
+      void ensureGoogleScriptLoaded();
+    }
     api
       .getSettingsStatus()
       .then((st) => {
-        const cid = (st.google_client_id || '').trim();
-        if (cid) {
+        if (!active) return;
+        const cid = (st.google_client_id ?? '').trim();
+        if (typeof st.google_client_id === 'string') {
           setGoogleClientId(cid);
+          setGoogleEnabled(cid.endsWith('.apps.googleusercontent.com'));
         }
         setRequireRegisterOtp(Boolean(st.require_register_otp));
-        const isLocal =
-          typeof window !== 'undefined' &&
-          (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-        setOtpProviderConfigured(Boolean(st.otp_provider_configured) || isLocal);
+        const otpReady =
+          typeof st.otp_available === 'boolean'
+            ? st.otp_available
+            : Boolean(st.otp_provider_configured);
+        setOtpProviderConfigured(otpReady);
       })
       .catch(() => {});
-  }, []);
+    return () => {
+      active = false;
+      if (gsiPollTimerRef.current) {
+        window.clearInterval(gsiPollTimerRef.current);
+        gsiPollTimerRef.current = null;
+      }
+    };
+  }, [variant]);
 
   const handleLogin = async (payload: HouseholdLoginPayload) => {
     setLoading(true);
@@ -245,13 +261,20 @@ export function AuthPanel({
       );
       if (existing) {
         let checks = 0;
-        const timer = setInterval(() => {
+        if (gsiPollTimerRef.current) window.clearInterval(gsiPollTimerRef.current);
+        gsiPollTimerRef.current = window.setInterval(() => {
           checks += 1;
           if (window.google?.accounts?.oauth2) {
-            clearInterval(timer);
+            if (gsiPollTimerRef.current) {
+              window.clearInterval(gsiPollTimerRef.current);
+              gsiPollTimerRef.current = null;
+            }
             resolve(true);
           } else if (checks > 25) {
-            clearInterval(timer);
+            if (gsiPollTimerRef.current) {
+              window.clearInterval(gsiPollTimerRef.current);
+              gsiPollTimerRef.current = null;
+            }
             resolve(false);
           }
         }, 150);
@@ -269,9 +292,10 @@ export function AuthPanel({
 
   const launchRealGooglePopup = (activeClientId: string) => {
     setErrorMsg(null);
-    const trimmedId = (activeClientId || DEFAULT_GOOGLE_CLIENT_ID).trim();
+    setInfoMsg(null);
+    const trimmedId = (activeClientId || '').trim();
 
-    if (!trimmedId.endsWith('.apps.googleusercontent.com')) {
+    if (!googleEnabled || !trimmedId.endsWith('.apps.googleusercontent.com')) {
       setErrorMsg(
         'Tính năng đăng nhập Google hiện chưa sẵn sàng trên máy chủ. Vui lòng đăng nhập bằng số điện thoại hoặc thử lại sau.'
       );
@@ -285,6 +309,16 @@ export function AuthPanel({
         const tokenClient = oauth2.initTokenClient({
           client_id: trimmedId,
           scope: 'openid email profile',
+          error_callback: (err) => {
+            if (err?.type === 'popup_closed') return;
+            if (err?.type === 'popup_failed_to_open') {
+              setErrorMsg(
+                'Cửa sổ Google đăng nhập bị trình duyệt chặn (Popup blocked). Vui lòng cho phép popup hoặc bấm lại nút Google.'
+              );
+              return;
+            }
+            setErrorMsg('Không thể mở cửa sổ đăng nhập Google. Vui lòng thử lại.');
+          },
           callback: async (tokenResponse) => {
             if (tokenResponse.error || !tokenResponse.access_token) {
               if (tokenResponse.error === 'popup_closed_by_user') {
@@ -353,7 +387,7 @@ export function AuthPanel({
           );
           return;
         }
-        triggerTokenRequest(lazyOauth2);
+        setInfoMsg('Đã tải xong cổng Google — vui lòng bấm lại nút Google một lần nữa để mở cửa sổ đăng nhập.');
       })
       .catch(() => {
         setLoading(false);
@@ -364,8 +398,7 @@ export function AuthPanel({
   };
 
   const handleGoogleButtonClick = () => {
-    const activeId = (googleClientId || DEFAULT_GOOGLE_CLIENT_ID).trim();
-    launchRealGooglePopup(activeId);
+    launchRealGooglePopup(googleClientId);
   };
 
   const formColumn = (
@@ -388,35 +421,37 @@ export function AuthPanel({
       </div>
 
       {/* Primary Google Sign-In */}
-      <div className="mt-5 space-y-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={loading}
-          onClick={handleGoogleButtonClick}
-          className="h-11 w-full justify-center gap-3 rounded-xl text-sm font-bold text-foreground hover:border-[#4285F4]"
-        >
-          <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              fill="#4285F4"
-              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
-            />
-          </svg>
-          <span>Tiếp tục với tài khoản Google</span>
-        </Button>
-      </div>
+      {googleEnabled && (
+        <div className="mt-5 space-y-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={loading}
+            onClick={handleGoogleButtonClick}
+            className="h-11 w-full justify-center gap-3 rounded-xl text-sm font-bold text-foreground hover:border-[#4285F4]"
+          >
+            <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+              />
+            </svg>
+            <span>Tiếp tục với tài khoản Google</span>
+          </Button>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="mt-3.5 flex items-start gap-2 rounded-xl border border-[#B91C1C]/35 bg-red-50 p-3 text-xs font-medium text-[#B91C1C] dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300">

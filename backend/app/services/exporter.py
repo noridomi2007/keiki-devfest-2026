@@ -3,16 +3,20 @@ from __future__ import annotations
 import calendar
 import csv
 import io
+import logging
+import tempfile
 import zipfile
 from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from backend.app.core.config import vn_month_iso
 from backend.app.repositories.memory import MemoryRepo
-from backend.app.core.errors import ApiError
 from backend.app.core.security import sanitize_spreadsheet_cell
 from backend.app.services.storage import storage_service
+
+logger = logging.getLogger(__name__)
 
 _REVENUE_TAX_GROUPS = {
     "phan_phoi_hang_hoa",
@@ -90,8 +94,9 @@ def _write_tt152_header(
     ws["A3"].font = title_font
 
 
-def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id: str = "") -> bytes:
+def generate_tt152_excel(repo: MemoryRepo, month: str | None = None, household_id: str = "") -> bytes:
     """Generate full Circular 152/2025/TT-BTC Excel workbook (S2a/S1a, S2c, S2d, S2e, HoSoVayVon)."""
+    month = month or vn_month_iso()
     date_from, date_to = _month_bounds(month)
     txs = [
         t
@@ -216,6 +221,9 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
     row_s2c = 6
     tot_rev_s2c = 0
     tot_exp = 0
+    tot_nhap = 0
+    tot_vh = 0
+    tot_khac = 0
     for t in txs:
         rev_val = t.amount_vnd if t.type == "revenue" else 0
         exp_val = t.amount_vnd if t.type == "expense" else 0
@@ -224,6 +232,9 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
         c_nhap = exp_val if t.category == "nhap_hang" else 0
         c_vh = exp_val if t.category == "chi_phi_van_hanh" else 0
         c_khac = exp_val if t.type == "expense" and t.category not in ("nhap_hang", "chi_phi_van_hanh") else 0
+        tot_nhap += c_nhap
+        tot_vh += c_vh
+        tot_khac += c_khac
         ev_str = _tx_evidence_label(t, sep=" + ")
 
         vals = [
@@ -246,14 +257,11 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
         row_s2c += 1
 
     ws2.cell(row=row_s2c, column=3, value="TỔNG DOANH THU & CHI PHÍ TRONG KỲ").font = bold_font
-    c_rev_tot = ws2.cell(row=row_s2c, column=5, value=tot_rev_s2c)
-    c_rev_tot.font = bold_font
-    c_rev_tot.number_format = "#,##0"
-    c_rev_tot.border = border
-    c_exp_tot = ws2.cell(row=row_s2c, column=6, value=tot_exp)
-    c_exp_tot.font = bold_font
-    c_exp_tot.number_format = "#,##0"
-    c_exp_tot.border = border
+    for col_i, tot_v in [(5, tot_rev_s2c), (6, tot_exp), (7, tot_nhap), (8, tot_vh), (9, tot_khac)]:
+        c_tot = ws2.cell(row=row_s2c, column=col_i, value=tot_v)
+        c_tot.font = bold_font
+        c_tot.number_format = "#,##0"
+        c_tot.border = border
 
     ws2.cell(row=row_s2c + 1, column=3, value="Chênh lệch Doanh thu − Chi phí (Thu nhập tạm tính)").font = bold_font
     c_net = ws2.cell(row=row_s2c + 1, column=5, value=tot_rev_s2c - tot_exp)
@@ -284,17 +292,23 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
     _style_header(ws3, 5, len(headers_s2d))
 
     row_s2d = 6
+    tot_in_vnd = 0
+    tot_out_vnd = 0
     for t in txs:
-        if not t.items or t.category not in (None, "nhap_hang", "ban_hang", "an_uong"):
+        if not t.items or t.category in ("luong", "thue_phi"):
             continue
         is_in = t.type == "expense"
         for item in t.items:
+            if is_in:
+                tot_in_vnd += item.line_total_vnd
+            else:
+                tot_out_vnd += item.line_total_vnd
             vals = [
                 sanitize_spreadsheet_cell(t.date),
                 sanitize_spreadsheet_cell(t.id),
                 sanitize_spreadsheet_cell(t.counterparty or ""),
                 sanitize_spreadsheet_cell(item.name),
-                "Đơn vị",
+                sanitize_spreadsheet_cell(getattr(item, "unit", None) or "Đơn vị"),
                 item.unit_price_vnd,
                 item.quantity if is_in else 0,
                 item.line_total_vnd if is_in else 0,
@@ -307,6 +321,12 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
                 if c_idx in (6, 8, 10):
                     c.number_format = "#,##0"
             row_s2d += 1
+    ws3.cell(row=row_s2d, column=4, value="TỔNG NHẬP / XUẤT TRONG KỲ").font = bold_font
+    for col_i, tot_v in [(8, tot_in_vnd), (10, tot_out_vnd)]:
+        c_s2d = ws3.cell(row=row_s2d, column=col_i, value=tot_v)
+        c_s2d.font = bold_font
+        c_s2d.number_format = "#,##0"
+        c_s2d.border = border
     _auto_width(ws3, len(headers_s2d))
 
     # =========================================================================
@@ -321,21 +341,51 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
         "Loại quỹ (Tiền mặt / Ngân hàng)",
         "Số tiền Thu (VND)",
         "Số tiền Chi (VND)",
-        "Tồn lũy kế trong kỳ (VND)",
+        "Tồn quỹ Tiền mặt (VND)",
+        "Tồn Tiền gửi Ngân hàng (VND)",
         "Chứng từ gốc",
     ]
     for idx, h in enumerate(headers_s2e, start=1):
         ws4.cell(row=5, column=idx, value=h)
     _style_header(ws4, 5, len(headers_s2e))
 
+    # Compute carried-forward opening balances from prior recorded transactions before date_from
+    prior_txs = [
+        t
+        for t in repo.list_transactions(household_id=household_id, status="recorded")
+        if t.date < date_from
+    ]
+    cash_balance = sum(
+        (t.amount_vnd if t.type == "revenue" else -t.amount_vnd)
+        for t in prior_txs
+        if t.payment_method != "transfer"
+    )
+    bank_balance = sum(
+        (t.amount_vnd if t.type == "revenue" else -t.amount_vnd)
+        for t in prior_txs
+        if t.payment_method == "transfer"
+    )
+
     row_s2e = 6
-    running_balance = 0
+    open_vals = [date_from, "SDDK", "Số dư đầu kỳ chuyển sang", "Quỹ Tiền mặt & Ngân hàng", 0, 0, cash_balance, bank_balance, ""]
+    for c_idx, val in enumerate(open_vals, start=1):
+        c = ws4.cell(row=row_s2e, column=c_idx, value=val)
+        c.border = border
+        c.font = bold_font
+        if c_idx in (5, 6, 7, 8):
+            c.number_format = "#,##0"
+    row_s2e += 1
+
     for t in txs:
         in_amt = t.amount_vnd if t.type == "revenue" else 0
         out_amt = t.amount_vnd if t.type == "expense" else 0
-        running_balance += in_amt - out_amt
+        if t.payment_method == "transfer":
+            bank_balance += in_amt - out_amt
+            fund_label = "Tiền gửi Ngân hàng (VietQR)"
+        else:
+            cash_balance += in_amt - out_amt
+            fund_label = "Tiền mặt tại quỹ"
         ev_str = _tx_evidence_label(t)
-        fund_label = "Tiền gửi Ngân hàng (VietQR)" if t.payment_method == "transfer" else "Tiền mặt tại quỹ"
         vals = [
             sanitize_spreadsheet_cell(t.date),
             sanitize_spreadsheet_cell(t.id),
@@ -343,13 +393,14 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
             fund_label,
             in_amt,
             out_amt,
-            running_balance,
+            cash_balance,
+            bank_balance,
             sanitize_spreadsheet_cell(ev_str),
         ]
         for c_idx, val in enumerate(vals, start=1):
             c = ws4.cell(row=row_s2e, column=c_idx, value=val)
             c.border = border
-            if c_idx in (5, 6, 7):
+            if c_idx in (5, 6, 7, 8):
                 c.number_format = "#,##0"
         row_s2e += 1
     _auto_width(ws4, len(headers_s2e))
@@ -372,7 +423,7 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
     audit_count = sum(1 for t in txs if len(t.audit_log) > 0)
     lock_info = repo.get_period_lock(household_id, month)
     lock_status = f"Đã chốt sổ ({lock_info.get('locked_at', '')[:10]})" if lock_info else "Chưa chốt kỳ"
-    ratio_pct = round((with_ev / len(txs)) * 100, 1) if txs else 100.0
+    ratio_pct = round((with_ev / len(txs)) * 100, 1) if txs else 0.0
 
     summary_rows = [
         ("Chỉ tiêu đánh giá năng lực tài chính & minh bạch sổ sách", "Giá trị"),
@@ -401,8 +452,9 @@ def generate_tt152_excel(repo: MemoryRepo, month: str = "2026-11", household_id:
     return buf.getvalue()
 
 
-def generate_export_zip(repo: MemoryRepo, month: str = "2026-11", household_id: str = "") -> bytes:
+def generate_export_zip(repo: MemoryRepo, month: str | None = None, household_id: str = "") -> bytes:
     """Create a .zip containing the TT152 Excel workbook, all original evidence images, and an index CSV."""
+    month = month or vn_month_iso()
     xlsx_bytes = generate_tt152_excel(repo=repo, month=month, household_id=household_id)
     date_from, date_to = _month_bounds(month)
     txs = [
@@ -411,39 +463,44 @@ def generate_export_zip(repo: MemoryRepo, month: str = "2026-11", household_id: 
         if t.status == "recorded"
     ]
 
-    zip_buf = io.BytesIO()
-    with zipfile.ZipFile(zip_buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(f"So_Ke_Toan_TT152_Keiki_{month}.xlsx", xlsx_bytes)
+    with tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024) as zip_buf:
+        with zipfile.ZipFile(zip_buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(f"So_Ke_Toan_TT152_Keiki_{month}.xlsx", xlsx_bytes)
 
-        csv_buf = io.StringIO()
-        writer = csv.writer(csv_buf)
-        writer.writerow(["transaction_id", "date", "type", "amount_vnd", "counterparty", "evidence_files"])
+            csv_buf = io.StringIO()
+            writer = csv.writer(csv_buf)
+            writer.writerow(["transaction_id", "date", "type", "amount_vnd", "counterparty", "evidence_files"])
 
-        for t in txs:
-            doc_ids = list(t.linked_document_ids) or ([t.document_id] if t.document_id else [])
-            saved_files: list[str] = []
-            for did in doc_ids:
-                if not did:
-                    continue
-                doc = repo.get_document(did)
-                if doc and doc.household_id == household_id:
-                    ext = Path(doc.storage_path).suffix or ".jpg"
-                    arc_name = f"chung_tu/{t.date}_{t.id}_{did}{ext}"
-                    try:
-                        raw_bytes = storage_service.read_bytes(doc.storage_path, doc.preset_hint)
-                        zf.writestr(arc_name, raw_bytes)
-                        saved_files.append(arc_name)
-                    except ApiError:
-                        saved_files.append(f"[Thieu_tep_goc:{did}]")
-            writer.writerow([
-                sanitize_spreadsheet_cell(t.id),
-                sanitize_spreadsheet_cell(t.date),
-                sanitize_spreadsheet_cell(t.type),
-                t.amount_vnd,
-                sanitize_spreadsheet_cell(t.counterparty or ""),
-                sanitize_spreadsheet_cell("; ".join(saved_files)),
-            ])
+            for t in txs:
+                doc_ids = list(t.linked_document_ids) or ([t.document_id] if t.document_id else [])
+                saved_files: list[str] = []
+                safe_date = "".join(ch for ch in t.date if ch.isdigit() or ch == "-")[:10] or "unknown"
+                safe_tid = "".join(ch for ch in t.id if ch.isalnum() or ch in ("_", "-"))[:80] or "tx"
+                for did in doc_ids:
+                    if not did:
+                        continue
+                    doc = repo.get_document(did)
+                    if doc and doc.household_id == household_id:
+                        ext = Path(doc.storage_path).suffix or ".jpg"
+                        safe_did = "".join(ch for ch in did if ch.isalnum() or ch in ("_", "-"))[:80] or "doc"
+                        arc_name = f"chung_tu/{safe_date}_{safe_tid}_{safe_did}{ext}"
+                        try:
+                            raw_bytes = storage_service.read_bytes(doc.storage_path, doc.preset_hint)
+                            zf.writestr(arc_name, raw_bytes)
+                            saved_files.append(arc_name)
+                        except Exception as exc:
+                            logger.warning("Export ZIP skipped missing/unreadable evidence %s: %s", did, exc)
+                            saved_files.append(f"[Thiếu tệp gốc: {did}]")
+                writer.writerow([
+                    sanitize_spreadsheet_cell(t.id),
+                    sanitize_spreadsheet_cell(t.date),
+                    sanitize_spreadsheet_cell(t.type),
+                    t.amount_vnd,
+                    sanitize_spreadsheet_cell(t.counterparty or ""),
+                    sanitize_spreadsheet_cell("; ".join(saved_files)),
+                ])
 
-        zf.writestr("doi_chieu_chung_tu.csv", csv_buf.getvalue().encode("utf-8-sig"))
+            zf.writestr("doi_chieu_chung_tu.csv", csv_buf.getvalue().encode("utf-8-sig"))
 
-    return zip_buf.getvalue()
+        zip_buf.seek(0)
+        return zip_buf.read()

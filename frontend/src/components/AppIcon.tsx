@@ -13,6 +13,7 @@ import {
   BookOpen,
   Brain,
   Calculator,
+  CalendarDays,
   Camera,
   Check,
   CheckCircle2,
@@ -31,6 +32,7 @@ import {
   HelpCircle,
   Image as ImageIcon,
   Images,
+  Info,
   KeyRound,
   Landmark,
   Laptop,
@@ -52,6 +54,7 @@ import {
   Play,
   QrCode,
   ReceiptText,
+  RefreshCw,
   RotateCcw,
   ScanQrCode,
   ScanText,
@@ -67,6 +70,7 @@ import {
   Trash2,
   TrendingUp,
   Type,
+  Upload,
   UserPlus,
   Volume2,
   Wallet,
@@ -85,6 +89,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   auto_awesome: Sparkles,
   bolt: Zap,
   calculate: Calculator,
+  calendar_month: CalendarDays,
   chat: MessageSquare,
   check: Check,
   check_circle: CheckCircle2,
@@ -107,6 +112,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   graphic_eq: AudioWaveform,
   help: HelpCircle,
   image: ImageIcon,
+  info: Info,
   key: KeyRound,
   link: Link2,
   lock: Lock,
@@ -134,8 +140,10 @@ const ICON_MAP: Record<string, LucideIcon> = {
   qr_code_scanner: ScanQrCode,
   receipt_long: ReceiptText,
   record_voice_over: AudioLines,
+  refresh: RefreshCw,
   replay: RotateCcw,
   restart_alt: RotateCcw,
+  rule: FileCheck2,
   send: Send,
   shield: Shield,
   smartphone: Smartphone,
@@ -146,14 +154,17 @@ const ICON_MAP: Record<string, LucideIcon> = {
   terminal: Terminal,
   trending_up: TrendingUp,
   tune: SlidersHorizontal,
+  upload_file: Upload,
   verified: BadgeCheck,
   verified_user: ShieldCheck,
   volume_up: Volume2,
   warning: AlertTriangle,
 };
 
+export type AppIconName = keyof typeof ICON_MAP;
+
 interface AppIconProps {
-  name: string;
+  name: AppIconName | (string & {});
   className?: string;
 }
 

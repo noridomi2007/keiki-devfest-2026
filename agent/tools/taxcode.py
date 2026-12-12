@@ -15,7 +15,15 @@ async def lookup_tax_code_warning(
         return []
 
     clean_code = ext.tax_code.strip()
-    if not _VALID_VN_TAX_CODE_RE.match(clean_code):
+    digits = re.sub(r"\D", "", clean_code)
+    if len(digits) == 10:
+        canonical = digits
+    elif len(digits) == 13:
+        canonical = f"{digits[:10]}-{digits[10:]}"
+    else:
+        canonical = clean_code
+
+    if not _VALID_VN_TAX_CODE_RE.match(canonical):
         return [
             Warning(
                 code="TAX_CODE_NOT_FOUND",
@@ -24,7 +32,10 @@ async def lookup_tax_code_warning(
             )
         ]
 
-    info = await repo.lookup_tax_code(clean_code)
+    info = await repo.lookup_tax_code(canonical)
+    if info is None and len(digits) == 13:
+        # Also check the 10-digit parent company tax code for 13-digit branch MSTs
+        info = await repo.lookup_tax_code(digits[:10])
     if info is not None and info.status != "dang_hoat_dong":
         return [
             Warning(

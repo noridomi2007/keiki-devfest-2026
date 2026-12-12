@@ -9,7 +9,7 @@ import { api } from '../api/endpoints';
 import { LineItemsEditor } from '../components/LineItemsEditor';
 import { vi } from '../i18n/vi';
 import type { Item, Transaction } from '../types/contract';
-import { formatDateVi, formatVnd } from '../utils/money';
+import { formatDateVi, formatVnd, parseVndInput } from '../utils/money';
 import { toggleSpeakVietnamese, useSpeakingId } from '../utils/speech';
 import { AppIcon } from '@/components/AppIcon';
 
@@ -67,10 +67,14 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
   };
 
   const saveEditAndConfirm = async (txId: string) => {
-    setBusyId(txId);
     setReviewError(null);
+    const amt = parseVndInput(editAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setReviewError('Vui lòng nhập số tiền dương hợp lệ lớn hơn 0 đ trước khi lưu và ghi sổ.');
+      return;
+    }
+    setBusyId(txId);
     try {
-      const amt = parseInt(editAmount.replace(/[^\d]/g, ''), 10);
       const cleanedItems = editItems
         .filter((it) => it.name.trim().length > 0 && Number(it.quantity) > 0)
         .map((it) => {
@@ -78,14 +82,15 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
           const price = Math.max(0, Math.round(Number(it.unit_price_vnd) || 0));
           return {
             name: it.name.trim(),
+            unit: (it.unit || 'Đơn vị').trim(),
             quantity: qty,
             unit_price_vnd: price,
             line_total_vnd: Math.max(0, Math.round(qty * price)),
           };
         });
       await api.patchTransaction(txId, {
-        amount_vnd: amt > 0 ? amt : undefined,
-        counterparty: editCounterparty.trim() || undefined,
+        amount_vnd: amt,
+        counterparty: editCounterparty.trim() ? editCounterparty.trim() : null,
         items: cleanedItems,
       });
       await api.confirmTransaction(txId, false);
@@ -326,6 +331,8 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                         </label>
                         <Input
                           type="number"
+                          min={1}
+                          step={1}
                           value={editAmount}
                           onChange={(e) => setEditAmount(e.target.value)}
                           className="mt-1 bg-card font-mono text-base font-bold text-[#2E2396] dark:text-indigo-300"
@@ -341,6 +348,7 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                           type="button"
                           variant="emerald"
                           size="sm"
+                          disabled={busyId === tx.id}
                           onClick={() => saveEditAndConfirm(tx.id)}
                         >
                           Lưu sửa đổi &amp; Ghi vào sổ
@@ -349,6 +357,7 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                           type="button"
                           variant="outline"
                           size="sm"
+                          disabled={busyId === tx.id}
                           onClick={() => setEditingId(null)}
                         >
                           Hủy
@@ -389,6 +398,16 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                           {vi.taxGroupLabels[tx.tax_group]}
                         </div>
                       </div>
+                      {tx.items && tx.items.length > 0 && (
+                        <div className="sm:col-span-2">
+                          <span className="text-xs text-muted-foreground">Mặt hàng chi tiết:</span>
+                          <div className="mt-0.5 text-xs font-medium text-foreground">
+                            {tx.items
+                              .map((i) => `${i.name} (${i.quantity} ${i.unit || 'Đơn vị'} × ${formatVnd(i.unit_price_vnd)})`)
+                              .join(' • ')}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

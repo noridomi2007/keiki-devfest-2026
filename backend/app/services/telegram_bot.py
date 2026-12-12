@@ -16,7 +16,12 @@ from agent.normalize import normalize_text, parse_vnd_amount
 from agent.schemas import AgentContext, AgentSettings, AuditLogEntry, DocumentKind, DocumentRef, Transaction
 from backend.app.core.config import settings
 from backend.app.core.errors import ApiError
-from backend.app.core.security import sanitize_prompt_input, strip_image_exif, validate_file_security
+from backend.app.core.security import (
+    rate_limiter,
+    sanitize_prompt_input,
+    strip_image_exif,
+    validate_file_security,
+)
 from backend.app.models import DocumentRecord
 from backend.app.repositories.memory import MemoryRepo, repo as default_repo
 from backend.app.routers.agent_chat import run_agent_chat_for_household
@@ -207,8 +212,25 @@ class TelegramBotService:
         self._bot_name: str = "Keiki"
         self._running: bool = False
         self._chat_locks: dict[str, asyncio.Lock] = {}
+        self._update_tasks: set[asyncio.Task[Any]] = set()
+        self._update_sem: asyncio.Semaphore = asyncio.Semaphore(16)
         # chat_id -> {"tx_id": str, "expires_at": float}
         self._pending_edits: dict[str, dict[str, Any]] = {}
+
+    def _redact_secret(self, text: Any) -> str:
+        raw = str(text or "")
+        tok = self.token
+        if tok:
+            raw = raw.replace(tok, "[REDACTED_BOT_TOKEN]")
+        return re.sub(r"bot\d+:[A-Za-z0-9_\-]+", "bot[REDACTED_BOT_TOKEN]", raw)
+
+    def _prune_pending_edits(self) -> None:
+        now_ts = datetime.now(timezone.utc).timestamp()
+        expired = [k for k, v in self._pending_edits.items() if float(v.get("expires_at", 0)) < now_ts]
+        for k in expired:
+            self._pending_edits.pop(k, None)
+        while len(self._pending_edits) > 2000:
+            self._pending_edits.pop(next(iter(self._pending_edits)), None)
 
     @property
     def token(self) -> str:
@@ -275,8 +297,9 @@ class TelegramBotService:
             resp = await client.post(self._api_url(method), **kwargs)
             return resp.json()
         except Exception as exc:
-            logger.warning("Telegram API %s error: %s", method, exc)
-            return {"ok": False, "description": str(exc)}
+            safe_err = self._redact_secret(exc)
+            logger.warning("Telegram API %s error (%s): %s", method, type(exc).__name__, safe_err)
+            return {"ok": False, "description": safe_err}
 
     async def send_message(
         self,
@@ -390,7 +413,11 @@ class TelegramBotService:
         if file_size > max_bytes:
             raise ValueError(f"Tệp quá lớn ({file_size // (1024 * 1024)} MB). Giới hạn tối đa {settings.max_upload_mb} MB.")
         client = await self._get_client()
-        resp = await client.get(self._file_url(file_path), timeout=30.0)
+        try:
+            resp = await client.get(self._file_url(file_path), timeout=30.0)
+        except Exception as exc:
+            logger.warning("Telegram file download failed (%s): %s", type(exc).__name__, self._redact_secret(exc))
+            return None
         if resp.status_code != 200:
             return None
         if len(resp.content) > max_bytes:
@@ -454,6 +481,13 @@ class TelegramBotService:
                     pass
         self._polling_task = None
         self._scheduler_task = None
+        if self._update_tasks:
+            in_flight = list(self._update_tasks)
+            for t in in_flight:
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(*in_flight, return_exceptions=True)
+            self._update_tasks.clear()
         if self._client and not self._client.is_closed:
             await self._client.aclose()
         self._client = None
@@ -476,7 +510,9 @@ class TelegramBotService:
                         upd_id = int(upd.get("update_id", 0))
                         if upd_id >= self._offset:
                             self._offset = upd_id + 1
-                        asyncio.create_task(self._safe_handle_update(upd))
+                        task = asyncio.create_task(self._safe_handle_update(upd))
+                        self._update_tasks.add(task)
+                        task.add_done_callback(self._update_tasks.discard)
                 else:
                     desc = str(res.get("description") or "")
                     if "Conflict" in desc:
@@ -491,10 +527,17 @@ class TelegramBotService:
                 await asyncio.sleep(3.0)
 
     async def _safe_handle_update(self, update: dict[str, Any]) -> None:
-        try:
-            await self.handle_update(update)
-        except Exception as exc:
-            logger.exception("Unhandled error processing Telegram update: %s", exc)
+        async with self._update_sem:
+            try:
+                await self.handle_update(update)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.error(
+                    "Unhandled error processing Telegram update (%s): %s",
+                    type(exc).__name__,
+                    self._redact_secret(exc),
+                )
 
     async def _daily_summary_loop(self) -> None:
         while self._running and self._stop_event and not self._stop_event.is_set():
@@ -527,10 +570,11 @@ class TelegramBotService:
             if not chat_id or not hid:
                 continue
             msg, markup = self._build_today_summary(hid, today_str, is_nightly=True)
-            link["last_summary_date"] = today_str
-            self.repo.save_telegram_link(chat_id, link)
-            await self.send_message(chat_id, msg, reply_markup=markup)
-            sent_count += 1
+            send_res = await self.send_message(chat_id, msg, reply_markup=markup)
+            if send_res.get("ok"):
+                link["last_summary_date"] = today_str
+                self.repo.save_telegram_link(chat_id, link)
+                sent_count += 1
         return sent_count
 
     # ------------------------------------------------------------------
@@ -635,7 +679,9 @@ class TelegramBotService:
         if message.get("voice"):
             voice = message["voice"]
             raw_mime = str(voice.get("mime_type") or "audio/ogg").split(";")[0].strip().lower()
-            raw_mime = _MIME_ALIASES.get(raw_mime, "audio/ogg")
+            raw_mime = _MIME_ALIASES.get(raw_mime, raw_mime)
+            if raw_mime not in _ALLOWED_TG_MIMES:
+                raw_mime = "audio/ogg"
             await self._handle_media_upload(
                 chat_id=chat_id,
                 hid=hid,
@@ -955,6 +1001,14 @@ class TelegramBotService:
         user_name: str,
         username: str,
     ) -> None:
+        if settings.enable_rate_limit:
+            ok_link, _, retry_sec = rate_limiter.check(f"tg_link:{chat_id}", limit=5, window_seconds=600.0)
+            if not ok_link:
+                await self.send_message(
+                    chat_id,
+                    f"⏳ Bạn vừa thử liên kết quá nhiều lần. Vui lòng đợi {retry_sec} giây rồi thử lại nhé.",
+                )
+                return
         rec = self.repo.consume_telegram_link_code(raw_code)
         if not rec:
             await self.send_message(
@@ -1031,7 +1085,7 @@ class TelegramBotService:
             return
 
         data, _ = downloaded
-        is_valid, sec_err = validate_file_security(data, mime_type)
+        is_valid, sec_err = await asyncio.to_thread(validate_file_security, data, mime_type)
         if not is_valid:
             await self.send_message(chat_id, f"⚠️ {_esc(sec_err)}")
             return
@@ -1050,12 +1104,16 @@ class TelegramBotService:
         if mime_type in ("image/jpeg", "image/png", "image/webp"):
             data = await asyncio.to_thread(strip_image_exif, data, mime_type)
 
-        doc_id = f"doc_{uuid.uuid4().hex[:8]}"
+        doc_id = f"doc_{uuid.uuid4().hex[:16]}"
         ext = _ALLOWED_TG_MIMES.get(mime_type, ".bin")
         storage_path = f"{hid}/{doc_id}{ext}"
         sha256_hex = hashlib.sha256(data).hexdigest()
 
-        await asyncio.to_thread(storage_service.save_bytes, storage_path, data, mime_type)
+        try:
+            await asyncio.to_thread(storage_service.save_bytes, storage_path, data, mime_type)
+        except ApiError as exc:
+            await self.send_message(chat_id, f"❌ {_esc(exc.message)}")
+            return
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.repo.save_document(
             DocumentRecord(
@@ -1102,14 +1160,18 @@ class TelegramBotService:
             return
 
         await self.send_chat_action(chat_id, "typing")
-        doc_id = f"doc_{uuid.uuid4().hex[:8]}"
+        doc_id = f"doc_{uuid.uuid4().hex[:16]}"
         storage_path = f"{hid}/{doc_id}.txt"
         data = clean_transcript.encode("utf-8")
         sha256_hex = hashlib.sha256(data + doc_id.encode()).hexdigest()
         hint = f"voice:{clean_transcript}"
         mime_type = "text/plain; charset=utf-8"
 
-        await asyncio.to_thread(storage_service.save_bytes, storage_path, data, mime_type)
+        try:
+            await asyncio.to_thread(storage_service.save_bytes, storage_path, data, mime_type)
+        except ApiError as exc:
+            await self.send_message(chat_id, f"❌ {_esc(exc.message)}")
+            return
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.repo.save_document(
             DocumentRecord(
@@ -1161,7 +1223,7 @@ class TelegramBotService:
                     error_msg = ev.message
                 elif ev.step == "done" and "transaction" in ev.data:
                     tx_dict = dict(ev.data["transaction"])
-                    tx_id = f"txn_{uuid.uuid4().hex[:8]}"
+                    tx_id = f"txn_{uuid.uuid4().hex[:16]}"
                     tx_dict["id"] = tx_id
                     now_iso = tx_dict.get("created_at") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                     tx_date = str(tx_dict.get("date") or "")
@@ -1304,7 +1366,10 @@ class TelegramBotService:
         if data.startswith("exp:"):
             parts = data.split(":", 2)
             if len(parts) == 3:
-                fmt, month_str = parts[1], parts[2]
+                fmt, month_str = parts[1], parts[2].strip()
+                if fmt not in ("xlsx", "zip") or not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", month_str):
+                    await self.answer_callback_query(cq_id, "Tham số kỳ kế toán không hợp lệ.", show_alert=True)
+                    return
                 await self.answer_callback_query(cq_id, "Đang tạo tệp sổ kế toán...")
                 await self._send_export_file(chat_id, hid, fmt, month_str)
             return
@@ -1347,6 +1412,7 @@ class TelegramBotService:
                         show_alert=True,
                     )
                     return
+                self._prune_pending_edits()
                 self._pending_edits[chat_id] = {
                     "tx_id": tx.id,
                     "expires_at": datetime.now(timezone.utc).timestamp() + 300.0,
@@ -1364,6 +1430,13 @@ class TelegramBotService:
                 return
 
             if action == "ok":
+                if tx.status == "rejected":
+                    await self.answer_callback_query(
+                        cq_id,
+                        "Bút toán này đã bị xóa/hủy, không thể duyệt trực tiếp. Hãy khôi phục từ Thùng rác trên web.",
+                        show_alert=True,
+                    )
+                    return
                 if self.repo.is_period_locked(hid, tx.date):
                     await self.answer_callback_query(
                         cq_id,
@@ -1424,10 +1497,20 @@ class TelegramBotService:
                 return
 
             if action == "mg":
+                if tx.status == "rejected":
+                    await self.answer_callback_query(cq_id, "Bút toán đã bị hủy, không thể gộp.", show_alert=True)
+                    return
                 if not tx.duplicate_of_id:
                     await self.answer_callback_query(cq_id, "Không tìm thấy bút toán gốc để gộp.", show_alert=True)
                     return
                 orig_tx = self.repo.get_transaction(tx.duplicate_of_id)
+                if orig_tx and orig_tx.status == "rejected":
+                    await self.answer_callback_query(
+                        cq_id,
+                        "Bút toán gốc đã bị hủy, không thể gộp vào.",
+                        show_alert=True,
+                    )
+                    return
                 if not orig_tx or orig_tx.household_id != hid:
                     await self.answer_callback_query(cq_id, "Không tìm thấy bút toán gốc hợp lệ.", show_alert=True)
                     return
@@ -1593,18 +1676,41 @@ class TelegramBotService:
 
         old_amount = tx.amount_vnd
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        from agent.schemas import ExtractionResult as _ExtRes
+        from agent.tools.validate_totals import validate_totals as _recheck_totals
+
+        rechecked_mismatch = _recheck_totals(_ExtRes(amount_vnd=new_amount, items=tx.items))
+        cleaned_warnings = [
+            w
+            for w in tx.warnings
+            if w.code != "TOTAL_MISMATCH"
+            and not (w.code == "MISSING_FIELD" and "số tiền" in w.message)
+        ]
+        if rechecked_mismatch:
+            cleaned_warnings.extend(rechecked_mismatch)
+        has_blocking_warnings = any(
+            w.severity in ("high", "medium")
+            and w.code in ("CROSS_DUPLICATE", "DUPLICATE", "PRICE_ANOMALY", "TOTAL_MISMATCH", "MISSING_FIELD")
+            for w in cleaned_warnings
+        )
+        next_status = "needs_review" if has_blocking_warnings else "recorded"
+        next_clarification = tx.clarification_question if has_blocking_warnings else None
         updated = tx.model_copy(
             update={
                 "amount_vnd": new_amount,
-                "status": "recorded",
-                "clarification_question": None,
+                "status": next_status,
+                "clarification_question": next_clarification,
+                "warnings": cleaned_warnings,
                 "audit_log": [
                     *tx.audit_log,
                     AuditLogEntry(
                         timestamp=now_iso,
                         action="edited",
                         actor=actor,
-                        summary=f"Cập nhật số tiền qua Telegram Bot: {_fmt_vnd(old_amount)} → {_fmt_vnd(new_amount)} và duyệt ghi sổ",
+                        summary=(
+                            f"Cập nhật số tiền qua Telegram Bot: {_fmt_vnd(old_amount)} → {_fmt_vnd(new_amount)}"
+                            + (" và duyệt ghi sổ" if next_status == "recorded" else " (giữ chờ duyệt do còn cảnh báo)")
+                        ),
                     ),
                 ],
                 "updated_at": now_iso,
@@ -1623,10 +1729,15 @@ class TelegramBotService:
                 "status": updated.status,
             },
         )
+        header_line = (
+            "✅ <b>Đã cập nhật số tiền &amp; đóng dấu GHI SỔ!</b>"
+            if next_status == "recorded"
+            else "⚠️ <b>Đã cập nhật số tiền (giữ ở mục Cần hỏi lại do còn cảnh báo):</b>"
+        )
         await self.send_message(
             chat_id,
             (
-                f"✅ <b>Đã cập nhật số tiền & đóng dấu GHI SỔ!</b>\n"
+                f"{header_line}\n"
                 f"• Mã bút toán: <code>{_esc(updated.id)}</code>\n"
                 f"• Số tiền cũ: <s>{_fmt_vnd(old_amount)}</s>\n"
                 f"• Số tiền mới: <b>{_fmt_vnd(new_amount)}</b>"
@@ -1697,7 +1808,13 @@ class TelegramBotService:
         return "\n".join(lines), {"inline_keyboard": buttons}
 
     async def _build_month_report(self, hid: str, month_str: str) -> tuple[str, dict[str, Any]]:
-        rep = await build_report(repo=self.repo, household_id=hid, period="month", anchor=f"{month_str}-12")
+        rep = await build_report(
+            repo=self.repo,
+            household_id=hid,
+            period="month",
+            anchor=f"{month_str}-12",
+            include_ai_summary=False,
+        )
         totals = rep.totals
         hh = self.repo.get_household(hid) or {}
         shop_name = hh.get("name") or "Hộ kinh doanh"
@@ -1723,9 +1840,10 @@ class TelegramBotService:
         if rep.price_increases:
             lines.append("\n<b>⚠️ Cảnh báo giá nhập tăng bất thường:</b>")
             for pi in rep.price_increases[:3]:
+                sign = "+" if pi.pct >= 0 else ""
                 lines.append(
                     f"• {_esc(pi.item)} ({_esc(pi.counterparty)}): "
-                    f"{_fmt_vnd(pi.old_vnd)} → <b>{_fmt_vnd(pi.new_vnd)}</b> (+{pi.pct:g}%)"
+                    f"{_fmt_vnd(pi.old_vnd)} → <b>{_fmt_vnd(pi.new_vnd)}</b> ({sign}{pi.pct:g}%)"
                 )
 
         if rep.tax_threshold:
@@ -1767,6 +1885,10 @@ class TelegramBotService:
             )
 
     async def _send_export_file(self, chat_id: str, hid: str, fmt: str, month_str: str) -> None:
+        if fmt not in ("xlsx", "zip") or not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", (month_str or "").strip()):
+            await self.send_message(chat_id, "❌ Kỳ kế toán không hợp lệ (định dạng chuẩn YYYY-MM).")
+            return
+        month_str = month_str.strip()
         await self.send_chat_action(chat_id, "upload_document")
         try:
             if fmt == "zip":
@@ -1839,7 +1961,13 @@ class TelegramBotService:
         if not link:
             return
         try:
-            rep = await build_report(repo=self.repo, household_id=hid, period="month", anchor=f"{month_str}-12")
+            rep = await build_report(
+                repo=self.repo,
+                household_id=hid,
+                period="month",
+                anchor=f"{month_str}-12",
+                include_ai_summary=False,
+            )
         except Exception:
             return
         th = rep.tax_threshold
@@ -1848,7 +1976,7 @@ class TelegramBotService:
         ann = th.annualized_revenue_vnd
         alert_code = ""
         alert_text = ""
-        if ann >= 3_000_000_000:
+        if ann > 3_000_000_000:
             alert_code = f"{month_str[:4]}:3b"
             alert_text = (
                 f"🚨 <b>Cảnh báo ngưỡng doanh thu 3 tỷ/năm!</b>\n"

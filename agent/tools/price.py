@@ -32,7 +32,21 @@ async def compare_price_history(
         if len(points) < 3:
             continue
 
-        hist_prices = [p.unit_price_vnd for p in points if p.unit_price_vnd > 0]
+        hist_points = [p for p in points if p.unit_price_vnd > 0]
+        cur_unit_norm = normalize_text(getattr(item, "unit", "") or "")
+        if cur_unit_norm and cur_unit_norm != "don vi":
+            same_unit_pts = [
+                p
+                for p in hist_points
+                if normalize_text(getattr(p, "unit", "") or "") in ("", "don vi", cur_unit_norm)
+            ]
+            if len(same_unit_pts) >= 3:
+                hist_points = same_unit_pts
+            elif any(normalize_text(getattr(p, "unit", "") or "") not in ("", "don vi", cur_unit_norm) for p in hist_points):
+                # Avoid comparing apples to oranges (e.g., 1 'bao' vs historical 'kg')
+                continue
+
+        hist_prices = [p.unit_price_vnd for p in hist_points]
         if len(hist_prices) < 3:
             continue
 

@@ -36,6 +36,7 @@ export type WarningCode =
 
 export interface Item {
   name: string;
+  unit?: string;
   quantity: number;
   unit_price_vnd: number;
   line_total_vnd: number;
@@ -212,6 +213,22 @@ export interface QuotaSummary {
   enforced: boolean;
 }
 
+export interface HouseholdInfo {
+  id?: string;
+  name?: string;
+  owner?: string;
+  phone?: string;
+  address?: string;
+  tax_code?: string;
+  email?: string;
+  picture?: string;
+  auth_method?: string;
+  business_sector?: string;
+  revenue_tier?: string;
+  tax_method?: string;
+  plan?: string;
+}
+
 export interface SettingsStatus {
   authenticated?: boolean;
   gemini_configured: boolean;
@@ -220,23 +237,10 @@ export interface SettingsStatus {
   gcp_project: string | null;
   lan_urls?: string[];
   quota?: QuotaSummary | null;
+  otp_available?: boolean;
   otp_provider_configured?: boolean;
   require_register_otp?: boolean;
-  household: {
-    id?: string;
-    name?: string;
-    owner?: string;
-    phone?: string;
-    address?: string;
-    tax_code?: string;
-    email?: string;
-    picture?: string;
-    auth_method?: string;
-    business_sector?: string;
-    revenue_tier?: string;
-    tax_method?: string;
-    plan?: string;
-  };
+  household: HouseholdInfo | null;
 }
 
 export interface TelegramStatus {

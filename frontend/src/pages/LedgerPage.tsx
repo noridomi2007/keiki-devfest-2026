@@ -19,7 +19,13 @@ import { OdometerNumber } from '../components/OdometerNumber';
 import { Stamp } from '../components/Stamp';
 import { vi } from '../i18n/vi';
 import type { Item, PaymentMethodType, TaxGroupType, Transaction } from '../types/contract';
-import { formatDateVi, formatVnd, getLocalMonthIso, getLocalTodayIso } from '../utils/money';
+import {
+  formatDateVi,
+  formatVnd,
+  getLocalMonthIso,
+  getLocalTodayIso,
+  parseVndInput,
+} from '../utils/money';
 import { AppIcon } from '@/components/AppIcon';
 
 const PAGE_SIZE = 50;
@@ -42,6 +48,7 @@ export function LedgerPage({
   const [filterType, setFilterType] = useState<'all' | 'revenue' | 'expense'>('all');
   const [internalMonth, setInternalMonth] = useState(() => getLocalMonthIso());
   const activeMonth = controlledMonth ?? internalMonth;
+  const [userPickedMonth, setUserPickedMonth] = useState(false);
   const [scopeAllMonths, setScopeAllMonths] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,7 +90,7 @@ export function LedgerPage({
 
   useEffect(() => {
     void loadTrash();
-  }, [transactions, loadTrash]);
+  }, [loadTrash]);
 
   const startEditSelectedTx = (tx: Transaction) => {
     setEditCounterparty(tx.counterparty || '');
@@ -101,9 +108,9 @@ export function LedgerPage({
     e.preventDefault();
     if (!selectedTx) return;
     setTxActionError(null);
-    const amt = parseInt(editAmount.replace(/[^\d]/g, ''), 10);
-    if (!amt || amt <= 0) {
-      setTxActionError('Số tiền ghi sổ phải lớn hơn 0.');
+    const amt = parseVndInput(editAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setTxActionError('Số tiền ghi sổ phải là số dương hợp lệ lớn hơn 0.');
       return;
     }
     const cleanedItems = editItems
@@ -113,6 +120,7 @@ export function LedgerPage({
         const price = Math.max(0, Math.round(Number(it.unit_price_vnd) || 0));
         return {
           name: it.name.trim(),
+          unit: (it.unit || 'Đơn vị').trim(),
           quantity: qty,
           unit_price_vnd: price,
           line_total_vnd: Math.max(0, Math.round(qty * price)),
@@ -122,7 +130,7 @@ export function LedgerPage({
     setEditSaving(true);
     try {
       const updated = await api.patchTransaction(selectedTx.id, {
-        counterparty: editCounterparty.trim() || selectedTx.counterparty || undefined,
+        counterparty: editCounterparty.trim() ? editCounterparty.trim() : null,
         date: editDate || selectedTx.date,
         amount_vnd: amt,
         payment_method: editPayment,
@@ -167,7 +175,8 @@ export function LedgerPage({
 
   const sourceList = viewTrash ? trashedItems : transactions;
   const hasAnyInActiveMonth = transactions.some((t) => t.date.startsWith(activeMonth));
-  const effectiveAllMonths = scopeAllMonths || (!hasAnyInActiveMonth && transactions.length > 0 && !controlledMonth);
+  const effectiveAllMonths =
+    scopeAllMonths || (!userPickedMonth && !hasAnyInActiveMonth && transactions.length > 0);
 
   const matchesFilters = (t: Transaction, ignoreMonth = false) => {
     if (!ignoreMonth && !effectiveAllMonths && activeMonth && !t.date.startsWith(activeMonth)) return false;
@@ -201,8 +210,15 @@ export function LedgerPage({
   const handleCreateManual = async (e: React.FormEvent) => {
     e.preventDefault();
     setManualError(null);
-    const amt = parseInt(manualAmount.replace(/[^\d]/g, ''), 10);
-    if (!amt || amt <= 0) return;
+    const amt = parseVndInput(manualAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setManualError('Vui lòng nhập số tiền dương hợp lệ lớn hơn 0 đ.');
+      return;
+    }
+    if (!manualDate) {
+      setManualError('Vui lòng chọn ngày ghi sổ hợp lệ.');
+      return;
+    }
     try {
       await api.createManualTransaction({
         date: manualDate,
@@ -268,7 +284,11 @@ export function LedgerPage({
           <Button
             type="button"
             size="sm"
-            onClick={() => setShowManualModal(true)}
+            onClick={() => {
+              setManualDate(getLocalTodayIso());
+              setManualError(null);
+              setShowManualModal(true);
+            }}
             className="btn-shimmer h-9 shrink-0 text-xs font-bold shadow-xs"
           >
             <AppIcon name="edit_note" className="text-base" />
@@ -281,7 +301,10 @@ export function LedgerPage({
       <Card className="flex flex-row flex-wrap items-center justify-between gap-2.5 p-3">
         <Tabs
           value={filterType}
-          onValueChange={(val) => setFilterType(val as 'all' | 'revenue' | 'expense')}
+          onValueChange={(val) => {
+            setFilterType(val as 'all' | 'revenue' | 'expense');
+            setVisibleCount(PAGE_SIZE);
+          }}
         >
           <TabsList className="h-9 bg-muted p-1">
             <TabsTrigger value="all" className="cursor-pointer px-3 text-xs font-bold">
@@ -318,6 +341,7 @@ export function LedgerPage({
               onChange={(e) => {
                 const nextM = e.target.value;
                 if (nextM) {
+                  setUserPickedMonth(true);
                   setInternalMonth(nextM);
                   onMonthChange?.(nextM);
                   setVisibleCount(PAGE_SIZE);
@@ -331,11 +355,13 @@ export function LedgerPage({
             size="sm"
             variant={scopeAllMonths ? 'secondary' : 'outline'}
             onClick={() => {
+              setUserPickedMonth(true);
               setScopeAllMonths((prev) => !prev);
               setVisibleCount(PAGE_SIZE);
             }}
             className="h-9 shrink-0 text-xs font-bold"
           >
+            <AppIcon name="calendar_month" className="text-sm" />
             {scopeAllMonths ? 'Lọc theo tháng' : 'Tất cả kỳ'}
           </Button>
         </div>
@@ -347,6 +373,7 @@ export function LedgerPage({
           onClick={() => {
             const next = !viewTrash;
             setViewTrash(next);
+            setVisibleCount(PAGE_SIZE);
             if (next) void loadTrash();
           }}
           className="h-9 shrink-0 text-xs font-bold"
@@ -420,7 +447,15 @@ export function LedgerPage({
                   Xem toàn bộ các kỳ
                 </Button>
               ) : (
-                <Button type="button" size="sm" onClick={() => setShowManualModal(true)}>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setManualDate(getLocalTodayIso());
+                    setManualError(null);
+                    setShowManualModal(true);
+                  }}
+                >
                   <AppIcon name="edit_note" className="text-base" />
                   Ghi tay giao dịch đầu tiên
                 </Button>
@@ -524,7 +559,7 @@ export function LedgerPage({
                   {tx.items && tx.items.length > 0 && (
                     <p className="mt-0.5 text-xs text-muted-foreground sm:truncate">
                       {tx.items
-                        .map((i) => `${i.name} (SL: ${i.quantity} × ${formatVnd(i.unit_price_vnd)})`)
+                        .map((i) => `${i.name} (SL: ${i.quantity} ${i.unit || 'Đơn vị'} × ${formatVnd(i.unit_price_vnd)})`)
                         .join(' • ')}
                     </p>
                   )}
@@ -554,8 +589,17 @@ export function LedgerPage({
                           : 'text-foreground'
                     }`}
                   >
-                    {tx.type === 'revenue' ? '+' : '-'}
-                    {formatVnd(tx.amount_vnd)}
+                    {tx.amount_vnd === 1000 &&
+                    tx.warnings?.some(
+                      (w) => w.code === 'MISSING_FIELD' && w.message.includes('số tiền')
+                    ) ? (
+                      <span className="text-sm text-[#B91C1C] dark:text-red-300">Chưa rõ số tiền</span>
+                    ) : (
+                      <>
+                        {tx.type === 'revenue' ? '+' : '-'}
+                        {formatVnd(tx.amount_vnd)}
+                      </>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-1.5 sm:mt-1.5">
                     {isRejected ? (
@@ -781,7 +825,8 @@ export function LedgerPage({
                               </p>
                             )}
                           </div>
-                        ) : (selectedTx.document_mime?.startsWith('text/') || (brokenDocIds[docId] && selectedTx.transcript)) ? (
+                        ) : (selectedTx.document_mime?.startsWith('text/') && docId === selectedTx.document_id) ||
+                          (brokenDocIds[docId] && docId === selectedTx.document_id && selectedTx.transcript) ? (
                           <div className="space-y-1.5 rounded-lg border border-[#2E2396]/20 bg-card p-4">
                             <div className="flex items-center gap-1.5 text-xs font-bold text-[#2E2396] dark:text-indigo-300">
                               <AppIcon name="mic" className="text-sm" />
@@ -847,6 +892,7 @@ export function LedgerPage({
                             <tr className="border-b border-border/60 text-muted-foreground">
                               <th className="px-3 py-2.5 font-bold">#</th>
                               <th className="px-3 py-2.5 font-bold">Tên mặt hàng</th>
+                              <th className="px-3 py-2.5 font-bold">ĐVT</th>
                               <th className="px-3 py-2.5 text-right font-bold">SL</th>
                               <th className="px-3 py-2.5 text-right font-bold">Đơn giá</th>
                               <th className="px-3 py-2.5 text-right font-bold">Thành tiền</th>
@@ -861,6 +907,9 @@ export function LedgerPage({
                                 <td className="px-3 py-2 font-mono text-muted-foreground">{idx + 1}</td>
                                 <td className="px-3 py-2 font-semibold text-foreground">
                                   {item.name}
+                                </td>
+                                <td className="px-3 py-2 text-muted-foreground">
+                                  {item.unit || 'Đơn vị'}
                                 </td>
                                 <td className="px-3 py-2 text-right font-mono tabular-nums text-foreground">
                                   {item.quantity}
@@ -877,7 +926,7 @@ export function LedgerPage({
                           <tfoot>
                             <tr className="border-t-2 border-[#2E2396]/20 bg-card/60 dark:border-indigo-400/25">
                               <td
-                                colSpan={4}
+                                colSpan={5}
                                 className="px-3 py-2.5 text-right text-xs font-bold text-foreground"
                               >
                                 Tổng cộng:
@@ -1034,6 +1083,7 @@ export function LedgerPage({
                 <label className="block text-xs font-bold text-foreground">Ngày ghi sổ</label>
                 <Input
                   type="date"
+                  required
                   value={manualDate}
                   onChange={(e) => setManualDate(e.target.value)}
                   className="mt-1 font-mono"
@@ -1046,8 +1096,8 @@ export function LedgerPage({
               <Input
                 type="number"
                 required
-                min={1000}
-                step={1000}
+                min={1}
+                step={1}
                 placeholder="Nhập số tiền (VNĐ)"
                 value={manualAmount}
                 onChange={(e) => setManualAmount(e.target.value)}

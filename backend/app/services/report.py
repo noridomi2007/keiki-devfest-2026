@@ -3,11 +3,12 @@ from __future__ import annotations
 import calendar
 from collections import defaultdict
 from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 import re
 import statistics
 from agent.normalize import normalize_text
 from agent.report import summarize_report
-from backend.app.core.config import settings
+from backend.app.core.config import settings, vn_today_iso
 from backend.app.models import (
     LoanReadinessSummary,
     PeriodLockState,
@@ -37,19 +38,26 @@ VAT_ONLY_RATES: dict[str, float] = {
 }
 
 
-def _resolve_period_bounds(period: str, anchor: str) -> tuple[str, str, str]:
-    """Return (date_from, date_to, month_prefix) using valid calendar boundaries."""
+def _vnd_round_pct(amount: int, pct: float) -> int:
+    """Compute exact integer VND tax amount using Decimal ROUND_HALF_UP (avoids IEEE-754 float drift)."""
+    d_amt = Decimal(int(amount))
+    d_rate = Decimal(str(pct)) / Decimal("100")
+    return int((d_amt * d_rate).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _resolve_period_bounds(period: str, anchor: str | None) -> tuple[str, str, str, int]:
+    """Return (date_from, date_to, month_prefix, ref_year) using valid calendar boundaries."""
     try:
         ref = date.fromisoformat((anchor or "")[:10])
     except ValueError:
-        ref = date(2026, 11, 12)
+        ref = date.fromisoformat(vn_today_iso())
     month_prefix = f"{ref.year:04d}-{ref.month:02d}"
     last_day = calendar.monthrange(ref.year, ref.month)[1]
 
     if period == "week":
         start = ref - timedelta(days=ref.weekday())
         end = start + timedelta(days=6)
-        return start.isoformat(), end.isoformat(), month_prefix
+        return start.isoformat(), end.isoformat(), month_prefix, ref.year
     if period == "quarter":
         q_start_month = ((ref.month - 1) // 3) * 3 + 1
         q_end_month = q_start_month + 2
@@ -58,21 +66,23 @@ def _resolve_period_bounds(period: str, anchor: str) -> tuple[str, str, str]:
             f"{ref.year:04d}-{q_start_month:02d}-01",
             f"{ref.year:04d}-{q_end_month:02d}-{q_last_day:02d}",
             month_prefix,
+            ref.year,
         )
     if period == "year":
-        return f"{ref.year:04d}-01-01", f"{ref.year:04d}-12-31", month_prefix
+        return f"{ref.year:04d}-01-01", f"{ref.year:04d}-12-31", month_prefix, ref.year
 
-    return f"{month_prefix}-01", f"{month_prefix}-{last_day:02d}", month_prefix
+    return f"{month_prefix}-01", f"{month_prefix}-{last_day:02d}", month_prefix, ref.year
 
 
 async def build_report(
     repo: MemoryRepo,
     household_id: str = "",
     period: str = "month",
-    anchor: str = "2026-11-12",
+    anchor: str | None = None,
+    include_ai_summary: bool = True,
 ) -> ReportResponse:
     """Compute financial totals, Circular 152/2025/TT-BTC tax estimates, and Bank Loan Readiness."""
-    date_from, date_to, month_prefix = _resolve_period_bounds(period, anchor)
+    date_from, date_to, month_prefix, ref_year = _resolve_period_bounds(period, anchor or vn_today_iso())
 
     all_tx = repo.list_transactions(household_id=household_id, date_from=date_from, date_to=date_to)
     recorded_tx = [t for t in all_tx if t.status == "recorded"]
@@ -83,7 +93,7 @@ async def build_report(
     profit_vnd = revenue_vnd - expense_vnd
 
     hh = repo.get_household(household_id) or {}
-    year_prefix = date_from[:4]
+    year_prefix = f"{ref_year:04d}"
     ytd_recorded = [
         t
         for t in repo.list_transactions(
@@ -95,25 +105,29 @@ async def build_report(
     ]
     ytd_revenue_vnd = sum(t.amount_vnd for t in ytd_recorded)
     active_months = max(1, len({t.date[:7] for t in ytd_recorded if len(t.date) >= 7}))
-    annualized_revenue_vnd = (
-        max(ytd_revenue_vnd, int(round((ytd_revenue_vnd / active_months) * 12)))
-        if ytd_recorded
-        else revenue_vnd * 12
-    )
-
-    hh_tier = hh.get("revenue_tier") or ""
-    if hh_tier == "under_500m":
-        regime_code = "under_500m"
-    elif hh_tier == "over_3b" or annualized_revenue_vnd > 3_000_000_000:
-        regime_code = "over_3b"
-    elif hh.get("tax_method") == "net_income":
-        regime_code = "1b_to_3b" if annualized_revenue_vnd >= 1_000_000_000 else "500m_to_1b"
-    elif annualized_revenue_vnd <= 500_000_000:
-        regime_code = "under_500m"
-    elif annualized_revenue_vnd < 1_000_000_000:
-        regime_code = "500m_to_1b"
+    if ytd_recorded:
+        annualized_revenue_vnd = max(
+            ytd_revenue_vnd,
+            int((Decimal(ytd_revenue_vnd) * Decimal("12") / Decimal(active_months)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)),
+        )
     else:
-        regime_code = "1b_to_3b"
+        period_mult = {"week": 52, "quarter": 4, "year": 1}.get(period, 12)
+        annualized_revenue_vnd = revenue_vnd * period_mult
+
+    # Actual recorded/annualized revenue exceeding statutory thresholds MUST override lower self-declared profile tier,
+    # while an explicitly declared higher tier (e.g., 500m_to_3b) is never downgraded early in the year.
+    hh_tier = hh.get("revenue_tier") or ""
+    effective_rev_for_tier = max(ytd_revenue_vnd, annualized_revenue_vnd)
+    if hh_tier == "over_3b" or effective_rev_for_tier > 3_000_000_000:
+        regime_code = "over_3b"
+    elif ytd_revenue_vnd > 500_000_000 or annualized_revenue_vnd > 500_000_000:
+        regime_code = "1b_to_3b" if effective_rev_for_tier >= 1_000_000_000 else "500m_to_1b"
+    elif hh_tier == "500m_to_3b":
+        regime_code = "500m_to_1b"
+    elif hh_tier == "under_500m" or effective_rev_for_tier <= 500_000_000:
+        regime_code = "under_500m"
+    else:
+        regime_code = "500m_to_1b"
 
     is_exempt = regime_code == "under_500m"
     use_net_income = (not is_exempt) and (hh.get("tax_method") == "net_income" or regime_code == "over_3b")
@@ -128,8 +142,8 @@ async def build_report(
     tax_breakdown: list[TaxBreakdownItem] = []
     total_tax_vnd = 0
     if use_net_income:
-        net_pit_rate = 0.17 if regime_code == "over_3b" else 0.15
-        total_net_pit = int(round(max(0, profit_vnd) * net_pit_rate))
+        net_pit_pct = 17.0 if regime_code == "over_3b" else 15.0
+        total_net_pit = _vnd_round_pct(max(0, profit_vnd), net_pit_pct)
         total_rev_for_alloc = sum(group_rev.values())
         allocated_pit = 0
         non_zero_groups = [k for k in TAX_RATES if group_rev.get(k, 0) > 0]
@@ -138,12 +152,16 @@ async def build_report(
         for grp_key, (label, _rate_pct) in TAX_RATES.items():
             rev_val = group_rev.get(grp_key, 0)
             vat_pct = VAT_ONLY_RATES[grp_key]
-            vat_val = int(round(rev_val * (vat_pct / 100.0)))
+            vat_val = _vnd_round_pct(rev_val, vat_pct)
             if rev_val > 0 and total_rev_for_alloc > 0:
                 if grp_key == last_nz:
                     pit_share = max(0, total_net_pit - allocated_pit)
                 else:
-                    pit_share = int(round(total_net_pit * (rev_val / total_rev_for_alloc)))
+                    pit_share = int(
+                        (Decimal(total_net_pit) * Decimal(rev_val) / Decimal(total_rev_for_alloc)).quantize(
+                            Decimal("1"), rounding=ROUND_HALF_UP
+                        )
+                    )
                     allocated_pit += pit_share
             else:
                 pit_share = 0
@@ -153,7 +171,7 @@ async def build_report(
             tax_breakdown.append(
                 TaxBreakdownItem(
                     tax_group=grp_key,  # type: ignore[arg-type]
-                    label=f"{label.split('(')[0].strip()} (GTGT {vat_pct:g}% + TNCN {int(net_pit_rate*100)}% lãi)",
+                    label=f"{label.split('(')[0].strip()} (GTGT {vat_pct:g}% + TNCN {int(net_pit_pct)}% lãi)",
                     revenue_vnd=rev_val,
                     rate_pct=eff_rate,
                     tax_vnd=tax_val,
@@ -163,7 +181,7 @@ async def build_report(
         for grp_key, (label, rate_pct) in TAX_RATES.items():
             rev_val = group_rev.get(grp_key, 0)
             eff_rate = 0.0 if is_exempt else rate_pct
-            tax_val = 0 if is_exempt else int(round(rev_val * (rate_pct / 100.0)))
+            tax_val = 0 if is_exempt else _vnd_round_pct(rev_val, rate_pct)
             total_tax_vnd += tax_val
             tax_breakdown.append(
                 TaxBreakdownItem(
@@ -208,7 +226,7 @@ async def build_report(
                 if not hist_vals:
                     hist_vals = [p.unit_price_vnd for p in pts if p.unit_price_vnd > 0]
                 med_vnd = int(round(statistics.median(hist_vals))) if hist_vals else 0
-                if med_vnd > 0 and abs(item.unit_price_vnd - med_vnd) / med_vnd > 0.30:
+                if med_vnd > 0 and ((item.unit_price_vnd - med_vnd) / med_vnd) > 0.30:
                     matched_any = True
                     price_increases.append(
                         PriceIncreaseAlert(
@@ -221,9 +239,10 @@ async def build_report(
                     )
             if not matched_any:
                 first_item = t.items[0]
-                m_ref = re.search(r"\(([\d\.]+)\s*đ\)", anomaly_warnings[0].message)
-                parsed_ref = int(m_ref.group(1).replace(".", "")) if m_ref else 0
-                if parsed_ref > 0 and first_item.unit_price_vnd > 0:
+                # price.py formats "(new_price đ) cao hơn X% ... (median_price đ)" -> take the LAST parenthetical as old_vnd
+                ref_matches = re.findall(r"\(([\d\.]+)\s*đ\)", anomaly_warnings[0].message)
+                parsed_ref = int(ref_matches[-1].replace(".", "")) if ref_matches else 0
+                if parsed_ref > 0 and first_item.unit_price_vnd > parsed_ref:
                     price_increases.append(
                         PriceIncreaseAlert(
                             item=first_item.name,
@@ -240,7 +259,7 @@ async def build_report(
         1 for t in recorded_tx if t.document_id or len(t.linked_document_ids) > 0 or t.transcript
     )
     cross_verified = sum(1 for t in recorded_tx if len(t.linked_document_ids) >= 2)
-    verified_ratio = round((with_evidence / total_rec) * 100.0, 1) if total_rec > 0 else 100.0
+    verified_ratio = round((with_evidence / total_rec) * 100.0, 1) if total_rec > 0 else 0.0
 
     loan_readiness = LoanReadinessSummary(
         verified_ratio_pct=verified_ratio,
@@ -320,16 +339,19 @@ async def build_report(
         locked_by=lock_info.get("locked_by") if lock_info else None,
     )
 
-    summary_text = await summarize_report(
-        numbers={
-            "period": {"from": date_from, "to": date_to},
-            "totals": totals,
-            "loan_readiness": loan_readiness.model_dump(),
-            "pending_review": len(pending_tx),
-        },
-        gemini_api_key=settings.gemini_api_key or None,
-        model=settings.gemini_model,
-    )
+    summary_text: str | None = None
+    if include_ai_summary:
+        summary_text = await summarize_report(
+            numbers={
+                "period": {"from": date_from, "to": date_to},
+                "totals": totals,
+                "loan_readiness": loan_readiness.model_dump(),
+                "pending_review": len(pending_tx),
+                "price_increases": [p.model_dump() for p in price_increases[:5]],
+            },
+            gemini_api_key=settings.gemini_api_key or None,
+            model=settings.gemini_model,
+        )
 
     return ReportResponse(
         period={"from": date_from, "to": date_to},

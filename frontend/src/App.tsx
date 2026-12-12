@@ -50,21 +50,31 @@ function ViewFallback() {
 
 type ActiveTab = 'add' | 'ledger' | 'review' | 'report';
 
-function readInitialHash(): { unauthView: 'landing' | 'login'; activeTab: ActiveTab } {
-  if (typeof window === 'undefined') return { unauthView: 'landing', activeTab: 'ledger' };
-  const h = window.location.hash.replace(/^#/, '').toLowerCase();
-  if (h === 'login' || h === 'register') return { unauthView: 'login', activeTab: 'ledger' };
-  if (h === 'add' || h === 'ledger' || h === 'review' || h === 'report') {
-    return { unauthView: 'landing', activeTab: h as ActiveTab };
+function readInitialHash(): {
+  unauthView: 'landing' | 'login';
+  authInitialMode: 'login' | 'register';
+  activeTab: ActiveTab;
+} {
+  if (typeof window === 'undefined') {
+    return { unauthView: 'landing', authInitialMode: 'login', activeTab: 'ledger' };
   }
-  return { unauthView: 'landing', activeTab: 'ledger' };
+  const h = window.location.hash.replace(/^#/, '').toLowerCase();
+  if (h === 'register') return { unauthView: 'login', authInitialMode: 'register', activeTab: 'ledger' };
+  if (h === 'login') return { unauthView: 'login', authInitialMode: 'login', activeTab: 'ledger' };
+  if (h === 'add' || h === 'ledger' || h === 'review' || h === 'report') {
+    return { unauthView: 'landing', authInitialMode: 'login', activeTab: h as ActiveTab };
+  }
+  return { unauthView: 'landing', authInitialMode: 'login', activeTab: 'ledger' };
 }
 
 export function App() {
   const initialHash = readInitialHash();
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [unauthView, setUnauthView] = useState<'landing' | 'login'>(initialHash.unauthView);
-  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
+  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>(
+    initialHash.authInitialMode
+  );
   const [activeTab, setActiveTabState] = useState<ActiveTab>(initialHash.activeTab);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus | null>(null);
@@ -88,25 +98,38 @@ export function App() {
     }
   }, []);
 
-  const navigateUnauthView = useCallback((nextView: 'landing' | 'login') => {
-    setUnauthView(nextView);
-    if (typeof window !== 'undefined') {
-      const targetHash = nextView === 'login' ? '#login' : '#landing';
-      if (window.location.hash !== targetHash) {
-        try {
-          window.history.pushState(null, '', targetHash);
-        } catch {
-          // ignore
+  const navigateUnauthView = useCallback(
+    (nextView: 'landing' | 'login', mode?: 'login' | 'register') => {
+      setUnauthView(nextView);
+      if (mode) setAuthInitialMode(mode);
+      if (typeof window !== 'undefined') {
+        const targetHash =
+          nextView === 'login' ? (mode === 'register' ? '#register' : '#login') : '#landing';
+        if (window.location.hash !== targetHash) {
+          try {
+            window.history.pushState(null, '', targetHash);
+          } catch {
+            // ignore
+          }
         }
       }
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     const onPopState = () => {
       const h = window.location.hash.replace(/^#/, '').toLowerCase();
       if (!isLoggedIn) {
-        setUnauthView(h === 'login' || h === 'register' ? 'login' : 'landing');
+        if (h === 'register') {
+          setAuthInitialMode('register');
+          setUnauthView('login');
+        } else if (h === 'login') {
+          setAuthInitialMode('login');
+          setUnauthView('login');
+        } else {
+          setUnauthView('landing');
+        }
       } else if (h === 'add' || h === 'ledger' || h === 'review' || h === 'report') {
         stopSpeakingVietnamese();
         setActiveTabState(h as ActiveTab);
@@ -129,6 +152,8 @@ export function App() {
       }
     } catch {
       // ignore initial fetch error
+    } finally {
+      setAuthChecked(true);
     }
     return null;
   }, []);
@@ -137,6 +162,10 @@ export function App() {
     const onUnauthorized = () => {
       if (!isLoggedIn) return;
       stopSpeakingVietnamese();
+      if (bannerTimerRef.current) {
+        window.clearTimeout(bannerTimerRef.current);
+        bannerTimerRef.current = null;
+      }
       setIsLoggedIn(false);
       setSettingsStatus(null);
       setTransactions([]);
@@ -162,8 +191,12 @@ export function App() {
     }
 
     let es: EventSource | null = null;
+    let reconnectTimer: number | null = null;
+    let retryDelayMs = 2000;
+    let disposed = false;
 
     const handleMessage = (msg: MessageEvent) => {
+      retryDelayMs = 2000;
       try {
         const ev = JSON.parse(msg.data) as {
           type?: string;
@@ -211,17 +244,55 @@ export function App() {
       }
     };
 
-    const connectStream = () => {
-      if (es || document.visibilityState === 'hidden') return;
-      es = new EventSource('/api/household/events');
-      es.onmessage = handleMessage;
-    };
-
     const disconnectStream = () => {
+      if (reconnectTimer) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
       if (es) {
         es.close();
         es = null;
       }
+    };
+
+    const connectStream = () => {
+      if (disposed || es || document.visibilityState === 'hidden') return;
+      const stream = new EventSource('/api/household/events');
+      es = stream;
+      stream.onopen = () => {
+        retryDelayMs = 2000;
+      };
+      stream.onmessage = handleMessage;
+      stream.onerror = () => {
+        stream.close();
+        if (es === stream) es = null;
+        if (disposed || document.visibilityState === 'hidden') return;
+        // Probe session health before scheduling exponential backoff reconnect
+        api
+          .getSettingsStatus()
+          .then((st) => {
+            if (disposed) return;
+            if (!st.authenticated) {
+              window.dispatchEvent(new CustomEvent('keiki:unauthorized'));
+              return;
+            }
+            const delay = retryDelayMs;
+            retryDelayMs = Math.min(30_000, retryDelayMs * 2);
+            reconnectTimer = window.setTimeout(() => {
+              reconnectTimer = null;
+              connectStream();
+            }, delay);
+          })
+          .catch(() => {
+            if (disposed || document.visibilityState === 'hidden') return;
+            const delay = retryDelayMs;
+            retryDelayMs = Math.min(30_000, retryDelayMs * 2);
+            reconnectTimer = window.setTimeout(() => {
+              reconnectTimer = null;
+              connectStream();
+            }, delay);
+          });
+      };
     };
 
     const onVisibilityChange = () => {
@@ -229,6 +300,7 @@ export function App() {
         // Close idle background SSE stream so Cloud Run can scale down to 0 cleanly
         disconnectStream();
       } else {
+        retryDelayMs = 2000;
         connectStream();
         if (syncDebounceRef.current) window.clearTimeout(syncDebounceRef.current);
         syncDebounceRef.current = window.setTimeout(() => {
@@ -241,6 +313,7 @@ export function App() {
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
+      disposed = true;
       document.removeEventListener('visibilitychange', onVisibilityChange);
       disconnectStream();
       if (syncDebounceRef.current) window.clearTimeout(syncDebounceRef.current);
@@ -263,11 +336,17 @@ export function App() {
     } else if (typeof window !== 'undefined') {
       setActiveTab(activeTab);
     }
-    setTimeout(() => setStatusBanner(null), 4000);
+    if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = window.setTimeout(() => setStatusBanner(null), 4000);
   };
 
   const handleLogout = async () => {
     stopSpeakingVietnamese();
+    if (bannerTimerRef.current) {
+      window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+    setStatusBanner(null);
     try {
       await api.logout();
     } catch {
@@ -283,7 +362,11 @@ export function App() {
 
   const hh = settingsStatus?.household;
 
-  const content = !isLoggedIn ? (
+  const content = !authChecked ? (
+    <div className="flex min-h-screen items-center justify-center bg-background text-foreground">
+      <ViewFallback />
+    </div>
+  ) : !isLoggedIn ? (
     <Suspense fallback={<ViewFallback />}>
       {unauthView === 'landing' ? (
         <LandingPage
@@ -293,8 +376,7 @@ export function App() {
           onToggleLargeText={toggleLargeText}
           onOpenMobileModal={() => setShowMobileModal(true)}
           onNavigateLogin={(mode = 'login') => {
-            setAuthInitialMode(mode);
-            navigateUnauthView('login');
+            navigateUnauthView('login', mode);
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           onLoginSuccess={handleLoginSuccess}
@@ -311,6 +393,8 @@ export function App() {
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           initialMode={authInitialMode}
+          sessionNotice={statusBanner}
+          onDismissNotice={() => setStatusBanner(null)}
           onLoginSuccess={handleLoginSuccess}
         />
       )}
@@ -371,6 +455,7 @@ export function App() {
                 size="sm"
                 variant="secondary"
                 onClick={() => setShowAgentModal(true)}
+                aria-label="Hỏi trợ lý kế toán Keiki AI"
                 title="Hỏi trợ lý kế toán Keiki AI"
                 className="h-9 px-2.5 text-xs font-bold text-[#2E2396] dark:text-indigo-300"
               >
@@ -383,6 +468,7 @@ export function App() {
                 size="sm"
                 variant="outline"
                 onClick={() => setShowProfileModal(true)}
+                aria-label="Hồ sơ Hộ kinh doanh và Sao lưu"
                 title="Hồ sơ Hộ kinh doanh & Sao lưu"
                 className="h-9 px-2.5 text-xs font-bold text-foreground"
               >
@@ -396,6 +482,7 @@ export function App() {
                     <Button
                       type="button"
                       size="sm"
+                      aria-label="Mở Keiki trên điện thoại bằng mã QR"
                       onClick={() => setShowMobileModal(true)}
                       className="h-9 px-2.5 text-xs font-bold"
                     />
@@ -440,6 +527,7 @@ export function App() {
                 size="sm"
                 variant="destructive"
                 onClick={handleLogout}
+                aria-label="Đổi tài khoản hoặc Đăng xuất"
                 title="Đổi tài khoản / Đăng xuất"
                 className="h-9 px-2.5 text-xs font-bold"
               >
@@ -522,6 +610,7 @@ export function App() {
             >
               <AddPage
                 quota={settingsStatus?.quota}
+                geminiConfigured={settingsStatus?.gemini_configured}
                 onTransactionCreated={() => loadData()}
                 onOpenReviewTab={() => setActiveTab('review')}
                 onOpenLedgerTab={() => setActiveTab('ledger')}

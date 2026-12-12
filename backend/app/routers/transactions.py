@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from agent.schemas import AuditLogEntry, ExtractionResult, Transaction
 from agent.tools.category import classify_category_and_tax
+from agent.tools.validate_totals import validate_totals
 from backend.app.core.errors import ApiError
 from backend.app.models import (
     ConfirmRequest,
@@ -17,6 +18,7 @@ from backend.app.models import (
 )
 from backend.app.repositories import repo
 from backend.app.core.security import require_session, sanitize_prompt_input, validate_safe_id
+from backend.app.services.realtime import realtime_hub
 
 _UNRESOLVED_ORIGINAL_WARNINGS = {"PRICE_ANOMALY", "TOTAL_MISMATCH", "TAX_CODE_NOT_FOUND"}
 
@@ -95,7 +97,12 @@ async def create_manual_transaction(
     clean_counterparty = sanitize_prompt_input(payload.counterparty, max_len=240) or None
     clean_tax_code = sanitize_prompt_input(payload.tax_code, max_len=25) or None
     clean_items = [
-        it.model_copy(update={"name": sanitize_prompt_input(it.name, max_len=240) or "Hàng hóa"})
+        it.model_copy(
+            update={
+                "name": sanitize_prompt_input(it.name, max_len=240) or "Hàng hóa",
+                "unit": sanitize_prompt_input(it.unit, max_len=40) or "Đơn vị",
+            }
+        )
         for it in payload.items
     ]
     ext_tmp = ExtractionResult(
@@ -107,10 +114,11 @@ async def create_manual_transaction(
         counterparty=clean_counterparty,
         items=clean_items,
     )
-    cat, tax_grp = classify_category_and_tax(ext_tmp)
+    cat, tax_grp = classify_category_and_tax(ext_tmp, honor_explicit_tax_group=bool(payload.tax_group))
+    effective_tax_group = "khong_tinh_thue" if payload.type == "expense" else (payload.tax_group or tax_grp)
     amt_str = f"{payload.amount_vnd:,}".replace(",", ".") + " đ"
     tx = Transaction(
-        id=f"txn_{uuid.uuid4().hex[:8]}",
+        id=f"txn_{uuid.uuid4().hex[:16]}",
         household_id=hid,
         document_id=None,
         linked_document_ids=[],
@@ -118,7 +126,7 @@ async def create_manual_transaction(
         date=payload.date,
         type=payload.type,
         category=payload.category or cat,
-        tax_group=payload.tax_group or tax_grp,
+        tax_group=effective_tax_group,
         payment_method=payload.payment_method,
         amount_vnd=payload.amount_vnd,
         counterparty=clean_counterparty,
@@ -141,7 +149,20 @@ async def create_manual_transaction(
         created_at=now_iso,
         updated_at=now_iso,
     )
-    return repo.save_transaction(tx)
+    saved = repo.save_transaction(tx)
+    realtime_hub.publish(
+        hid,
+        "transaction_created",
+        {
+            "source": "web",
+            "transaction_id": saved.id,
+            "counterparty": saved.counterparty or "Giao dịch mới",
+            "amount_vnd": saved.amount_vnd,
+            "tx_type": saved.type,
+            "status": saved.status,
+        },
+    )
+    return saved
 
 
 @router.patch("/{tx_id}", response_model=Transaction)
@@ -164,9 +185,32 @@ async def patch_transaction(
         updates["tax_code"] = sanitize_prompt_input(updates["tax_code"], max_len=25) or None
     if "items" in updates and updates["items"] is not None:
         updates["items"] = [
-            it.model_copy(update={"name": sanitize_prompt_input(it.name, max_len=240) or "Hàng hóa"})
+            it.model_copy(
+                update={
+                    "name": sanitize_prompt_input(it.name, max_len=240) or "Hàng hóa",
+                    "unit": sanitize_prompt_input(it.unit, max_len=40) or "Đơn vị",
+                }
+            )
             for it in (payload.items or [])
         ]
+
+    # Guard status transitions via PATCH: rejected records must go through /restore, and unverified 1000đ placeholders cannot bypass confirm guard
+    if "status" in updates and updates["status"] is not None:
+        if tx.status == "rejected" and updates["status"] != "rejected":
+            raise ApiError(
+                status_code=400,
+                code="USE_RESTORE_ENDPOINT",
+                message="Bút toán đang nằm trong Thùng rác. Vui lòng dùng nút Khôi phục thay vì sửa trạng thái trực tiếp.",
+            )
+        if updates["status"] == "recorded" and "amount_vnd" not in updates:
+            if tx.amount_vnd == 1000 and any(
+                w.code == "MISSING_FIELD" and "số tiền" in w.message for w in tx.warnings
+            ):
+                raise ApiError(
+                    status_code=400,
+                    code="AMOUNT_REQUIRED_BEFORE_CONFIRM",
+                    message="Chứng từ này chưa rõ số tiền thực tế. Vui lòng cập nhật số tiền trước khi ghi sổ.",
+                )
 
     # Keep tax_group consistent when transaction type changes between revenue and expense
     next_type = updates.get("type", tx.type)
@@ -220,10 +264,34 @@ async def patch_transaction(
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     updates["updated_at"] = now_iso
+    if "amount_vnd" in updates or "items" in updates:
+        final_amount = int(updates.get("amount_vnd") or tx.amount_vnd)
+        final_items = updates["items"] if "items" in updates and updates["items"] is not None else tx.items
+        rechecked = validate_totals(ExtractionResult(amount_vnd=final_amount, items=final_items))
+        base_warnings = updates.get("warnings", tx.warnings)
+        kept_warnings = [w for w in base_warnings if w.code != "TOTAL_MISMATCH"]
+        if rechecked:
+            kept_warnings.extend(rechecked)
+        updates["warnings"] = kept_warnings
+        if not kept_warnings and "clarification_question" not in updates:
+            updates["clarification_question"] = None
     if changes:
         updates["audit_log"] = _append_audit(tx, "edited", actor, "Cập nhật: " + "; ".join(changes), now_iso)
     updated_tx = tx.model_copy(update=updates)
-    return repo.save_transaction(updated_tx)
+    saved = repo.save_transaction(updated_tx)
+    realtime_hub.publish(
+        hid,
+        "transaction_updated",
+        {
+            "source": "web",
+            "action": "edited",
+            "transaction_id": saved.id,
+            "counterparty": saved.counterparty or "Giao dịch",
+            "amount_vnd": saved.amount_vnd,
+            "status": saved.status,
+        },
+    )
+    return saved
 
 
 @router.delete("/{tx_id}", status_code=204)
@@ -251,6 +319,18 @@ async def delete_transaction(
         }
     )
     repo.save_transaction(soft_deleted)
+    realtime_hub.publish(
+        hid,
+        "transaction_updated",
+        {
+            "source": "web",
+            "action": "deleted",
+            "transaction_id": soft_deleted.id,
+            "counterparty": soft_deleted.counterparty or "Giao dịch",
+            "amount_vnd": soft_deleted.amount_vnd,
+            "status": soft_deleted.status,
+        },
+    )
     return Response(status_code=204)
 
 
@@ -264,6 +344,13 @@ async def confirm_transaction(
     actor = str(session.get("owner") or "Chủ hộ")
     tx = _get_owned_transaction(tx_id, hid)
     _ensure_period_unlocked(hid, tx.date)
+
+    if tx.status == "rejected":
+        raise ApiError(
+            status_code=400,
+            code="TRANSACTION_REJECTED",
+            message="Bút toán này đã bị hủy/xóa mềm. Vui lòng khôi phục từ Thùng rác trước khi duyệt.",
+        )
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     merge_flag = payload.merge_into_duplicate if payload else False
@@ -279,7 +366,7 @@ async def confirm_transaction(
 
     if merge_flag and tx.duplicate_of_id:
         orig_tx = repo.get_transaction(tx.duplicate_of_id)
-        if orig_tx and orig_tx.household_id == hid:
+        if orig_tx and orig_tx.household_id == hid and orig_tx.status != "rejected":
             _ensure_period_unlocked(hid, orig_tx.date)
             merged_docs = list(orig_tx.linked_document_ids)
             for doc_id in ([tx.document_id] if tx.document_id else []) + tx.linked_document_ids:
@@ -323,6 +410,18 @@ async def confirm_transaction(
                 }
             )
             repo.save_transaction(rejected_dup)
+            realtime_hub.publish(
+                hid,
+                "transaction_updated",
+                {
+                    "source": "web",
+                    "action": "merged",
+                    "transaction_id": updated_orig.id,
+                    "counterparty": updated_orig.counterparty or "Giao dịch",
+                    "amount_vnd": updated_orig.amount_vnd,
+                    "status": updated_orig.status,
+                },
+            )
             return updated_orig
 
     confirmed_tx = tx.model_copy(
@@ -339,7 +438,20 @@ async def confirm_transaction(
             "updated_at": now_iso,
         }
     )
-    return repo.save_transaction(confirmed_tx)
+    saved = repo.save_transaction(confirmed_tx)
+    realtime_hub.publish(
+        hid,
+        "transaction_updated",
+        {
+            "source": "web",
+            "action": "confirmed",
+            "transaction_id": saved.id,
+            "counterparty": saved.counterparty or "Giao dịch",
+            "amount_vnd": saved.amount_vnd,
+            "status": saved.status,
+        },
+    )
+    return saved
 
 
 @router.post("/{tx_id}/reject", response_model=Transaction)
@@ -368,7 +480,20 @@ async def reject_transaction(
             "updated_at": now_iso,
         }
     )
-    return repo.save_transaction(rejected_tx)
+    saved = repo.save_transaction(rejected_tx)
+    realtime_hub.publish(
+        hid,
+        "transaction_updated",
+        {
+            "source": "web",
+            "action": "rejected",
+            "transaction_id": saved.id,
+            "counterparty": saved.counterparty or "Giao dịch",
+            "amount_vnd": saved.amount_vnd,
+            "status": saved.status,
+        },
+    )
+    return saved
 
 
 @router.post("/{tx_id}/restore", response_model=Transaction)
@@ -407,4 +532,17 @@ async def restore_transaction(
             "updated_at": now_iso,
         }
     )
-    return repo.save_transaction(restored_tx)
+    saved = repo.save_transaction(restored_tx)
+    realtime_hub.publish(
+        hid,
+        "transaction_updated",
+        {
+            "source": "web",
+            "action": "restored",
+            "transaction_id": saved.id,
+            "counterparty": saved.counterparty or "Giao dịch",
+            "amount_vnd": saved.amount_vnd,
+            "status": saved.status,
+        },
+    )
+    return saved

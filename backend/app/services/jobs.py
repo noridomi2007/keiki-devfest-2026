@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
 import json
 import logging
 import uuid
 from typing import Any, AsyncIterator
+from fastapi import Request
 
 from agent.api import process_document
 from agent.schemas import AgentContext, AgentSettings, DocumentRef, Transaction
-from backend.app.core.config import settings
+from backend.app.core.config import settings, vn_today_iso
 from backend.app.models import JobEventRecord, JobRecord
 from backend.app.repositories.memory import MemoryRepo, repo
 from backend.app.services.realtime import realtime_hub
@@ -23,6 +23,7 @@ class JobRunner:
     MAX_STREAMS_PER_JOB = 10
     MAX_KEEPALIVE_ITERATIONS = 40
     MAX_QUEUED_JOBS = 500
+    QUEUE_MAXSIZE = 64
 
     def __init__(self, repository: MemoryRepo) -> None:
         self.repo = repository
@@ -32,14 +33,34 @@ class JobRunner:
 
     def _broadcast(self, job_id: str, event: JobEventRecord | None) -> None:
         for q in self._queues.get(job_id, []):
-            q.put_nowait(event)
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                q.put_nowait(event)
+            except asyncio.QueueFull:
+                pass
+
+    async def shutdown(self) -> None:
+        """Gracefully cancel and await all in-flight background agent jobs on server shutdown."""
+        if not self._tasks:
+            return
+        tasks = list(self._tasks)
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self._tasks.clear()
+        self._active_local_jobs.clear()
 
     def start_job(
         self,
         doc_ref: DocumentRef,
         household_id: str = "",
     ) -> JobRecord:
-        job_id = f"job_{uuid.uuid4().hex[:8]}"
+        job_id = f"job_{uuid.uuid4().hex[:16]}"
         job = JobRecord(
             id=job_id,
             household_id=household_id,
@@ -78,7 +99,7 @@ class JobRunner:
             settings=AgentSettings(
                 gemini_api_key=settings.gemini_api_key or None,
                 gemini_model=settings.gemini_model,
-                reference_date=datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d"),
+                reference_date=vn_today_iso(),
             ),
         )
 
@@ -86,7 +107,7 @@ class JobRunner:
             async for ev in process_document(doc_ref, ctx):
                 if ev.step == "done" and "transaction" in ev.data:
                     tx_dict = dict(ev.data["transaction"])
-                    tx_id = f"txn_{uuid.uuid4().hex[:8]}"
+                    tx_id = f"txn_{uuid.uuid4().hex[:16]}"
                     tx_dict["id"] = tx_id
                     now_iso = tx_dict.get("created_at") or ""
                     tx_date = str(tx_dict.get("date") or "")
@@ -204,7 +225,7 @@ class JobRunner:
             self._active_local_jobs.discard(job_id)
             self._broadcast(job_id, None)
 
-    async def stream_events(self, job_id: str) -> AsyncIterator[str]:
+    async def stream_events(self, job_id: str, request: Request | None = None) -> AsyncIterator[str]:
         job = self.repo.get_job(job_id)
         if not job:
             return
@@ -222,13 +243,13 @@ class JobRunner:
             yield f"data: {json.dumps(err_payload, ensure_ascii=False)}\n\n"
             return
 
-        q: asyncio.Queue[JobEventRecord | None] = asyncio.Queue()
+        q: asyncio.Queue[JobEventRecord | None] = asyncio.Queue(maxsize=self.QUEUE_MAXSIZE)
         job_queues.append(q)
 
         try:
-            sent_seqs: set[int] = set()
+            sent_keys: set[tuple[int, str, str]] = set()
             for existing in list(job.events):
-                sent_seqs.add(existing.seq)
+                sent_keys.add((existing.seq, existing.step, existing.status))
                 yield f"data: {json.dumps(existing.model_dump(), ensure_ascii=False)}\n\n"
 
             if job.status in ("done", "error"):
@@ -241,6 +262,8 @@ class JobRunner:
                 poll_ticks = 0
                 max_polls = self.MAX_KEEPALIVE_ITERATIONS * 15
                 while poll_ticks < max_polls:
+                    if request is not None and await request.is_disconnected():
+                        break
                     await asyncio.sleep(1.0)
                     poll_ticks += 1
                     refreshed = await asyncio.to_thread(self.repo.get_job, job_id)
@@ -249,8 +272,9 @@ class JobRunner:
                     job = refreshed
                     finished = False
                     for ev in list(refreshed.events):
-                        if ev.seq not in sent_seqs:
-                            sent_seqs.add(ev.seq)
+                        ev_key = (ev.seq, ev.step, ev.status)
+                        if ev_key not in sent_keys:
+                            sent_keys.add(ev_key)
                             yield f"data: {json.dumps(ev.model_dump(), ensure_ascii=False)}\n\n"
                         if ev.step in ("done", "error"):
                             finished = True
@@ -262,12 +286,15 @@ class JobRunner:
 
             keepalive_count = 0
             while keepalive_count < self.MAX_KEEPALIVE_ITERATIONS:
+                if request is not None and await request.is_disconnected():
+                    break
                 try:
                     ev = await asyncio.wait_for(q.get(), timeout=15.0)
                     if ev is None:
                         break
-                    if ev.seq not in sent_seqs:
-                        sent_seqs.add(ev.seq)
+                    ev_key = (ev.seq, ev.step, ev.status)
+                    if ev_key not in sent_keys:
+                        sent_keys.add(ev_key)
                         yield f"data: {json.dumps(ev.model_dump(), ensure_ascii=False)}\n\n"
                     if ev.step in ("done", "error"):
                         break

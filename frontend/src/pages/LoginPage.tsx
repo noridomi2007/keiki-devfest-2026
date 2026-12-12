@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { HouseholdLoginPayload } from '../api/endpoints';
 import { AuthPanel } from '../components/AuthPanel';
@@ -63,6 +63,8 @@ interface LoginPageProps {
   onOpenMobileModal: () => void;
   onBackToLanding?: () => void;
   initialMode?: 'login' | 'register';
+  sessionNotice?: string | null;
+  onDismissNotice?: () => void;
   onLoginSuccess: (payload: HouseholdLoginPayload, welcomeMsg: string) => void;
 }
 
@@ -74,9 +76,19 @@ export function LoginPage({
   onOpenMobileModal,
   onBackToLanding,
   initialMode = 'login',
+  sessionNotice,
+  onDismissNotice,
   onLoginSuccess,
 }: LoginPageProps) {
   const [guideBannerOpen, setGuideBannerOpen] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   return (
     <div className="flex min-h-screen flex-col justify-between bg-background text-foreground">
@@ -166,6 +178,26 @@ export function LoginPage({
       </header>
 
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-4 sm:px-6">
+        {sessionNotice && (
+          <div
+            role="alert"
+            className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-amber-300/70 bg-amber-50/90 px-4 py-3 text-xs font-semibold leading-relaxed text-[#92400E] dark:border-amber-500/40 dark:bg-amber-950/55 dark:text-amber-200"
+          >
+            <div className="flex items-start gap-2">
+              <AppIcon name="warning" className="mt-0.5 shrink-0 text-base" />
+              <span>{sessionNotice}</span>
+            </div>
+            {onDismissNotice && (
+              <button
+                type="button"
+                onClick={onDismissNotice}
+                className="shrink-0 cursor-pointer font-bold underline"
+              >
+                Đóng
+              </button>
+            )}
+          </div>
+        )}
         {guideBannerOpen && (
           <div className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-[#2E2396]/25 bg-indigo-50/75 px-4 py-3 text-xs leading-relaxed text-[#2E2396] dark:border-indigo-400/35 dark:bg-indigo-950/50 dark:text-indigo-200">
             <div className="flex items-start gap-2">

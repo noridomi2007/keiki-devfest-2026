@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { api } from '../api/endpoints';
+import { api, downloadAuthorizedFile } from '../api/endpoints';
 import { OdometerNumber } from '../components/OdometerNumber';
 import { vi } from '../i18n/vi';
 import type { ReportResponse } from '../types/contract';
@@ -39,40 +39,64 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
   const [reportError, setReportError] = useState<string | null>(null);
   const [lockBusy, setLockBusy] = useState(false);
   const [lockError, setLockError] = useState<string | null>(null);
+  const [exportBusy, setExportBusy] = useState<'xlsx' | 'zip' | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
   const speakingId = useSpeakingId();
   const reportSpeakId = `report:${month}`;
   const isSpeakingReport = speakingId === reportSpeakId;
 
-  const loadReport = async (targetMonth: string, isMounted = () => true) => {
-    setLoading(true);
+  const loadReport = useCallback(async (targetMonth: string, silent = false) => {
+    const seq = ++reqSeqRef.current;
+    if (!silent) {
+      setLoading(true);
+    }
     setReportError(null);
     try {
       const res = await api.getReport(targetMonth);
-      if (isMounted()) setReport(res);
+      if (seq === reqSeqRef.current) {
+        setReport(res);
+      }
     } catch (err) {
-      if (isMounted()) {
+      if (seq === reqSeqRef.current && !silent) {
         setReportError(err instanceof Error ? err.message : 'Không thể tải báo cáo tài chính.');
       }
     } finally {
-      if (isMounted()) setLoading(false);
+      if (seq === reqSeqRef.current && !silent) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    let mounted = true;
-    void loadReport(month, () => mounted);
+    void loadReport(month, false);
     const onRealtimeSync = (e: Event) => {
       const detail = (e as CustomEvent<{ type?: string }>).detail;
       if (detail?.type === 'transaction_created' || detail?.type === 'transaction_updated') {
-        void loadReport(month, () => mounted);
+        void loadReport(month, true);
       }
     };
     window.addEventListener('keiki:realtime-sync', onRealtimeSync);
     return () => {
-      mounted = false;
+      reqSeqRef.current += 1;
       window.removeEventListener('keiki:realtime-sync', onRealtimeSync);
     };
-  }, [month]);
+  }, [month, loadReport]);
+
+  const handleDownloadExport = async (evidence: boolean) => {
+    setExportBusy(evidence ? 'zip' : 'xlsx');
+    setExportError(null);
+    try {
+      await downloadAuthorizedFile(
+        `/api/export?month=${encodeURIComponent(month)}&evidence=${evidence ? 'true' : 'false'}`,
+        evidence ? `keiki_so_ke_toan_${month}_chung_tu.zip` : `keiki_so_ke_toan_${month}.xlsx`
+      );
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Không thể xuất tệp sổ kế toán.');
+    } finally {
+      setExportBusy(null);
+    }
+  };
 
   const handleTogglePeriodLock = async () => {
     if (!report) return;
@@ -85,7 +109,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
       } else {
         await api.lockPeriod(month);
       }
-      await loadReport(month);
+      await loadReport(month, true);
     } catch (err) {
       setLockError((err as Error).message || 'Không thể cập nhật trạng thái khóa kỳ.');
     } finally {
@@ -321,7 +345,9 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
             <Input
               type="month"
               value={month}
-              onChange={(e) => setMonth(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value) setMonth(e.target.value);
+              }}
               className="h-9 w-auto font-mono text-sm font-bold"
             />
             <Button
@@ -346,24 +372,32 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
 
         <Separator />
 
-        <div className="flex flex-wrap gap-3">
-          <a
-            href={`/api/export?month=${encodeURIComponent(month)}&evidence=false`}
-            download
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#2E2396] px-5 text-sm font-bold text-white shadow-xs transition hover:bg-[#231978] dark:bg-indigo-600 dark:hover:bg-indigo-500"
-          >
-            <AppIcon name="table_view" className="text-xl" />
-            {vi.actions.exportExcel}
-          </a>
+        {exportError && (
+          <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C] dark:bg-red-950/50 dark:text-red-300">
+            {exportError}
+          </div>
+        )}
 
-          <a
-            href={`/api/export?month=${encodeURIComponent(month)}&evidence=true`}
-            download
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#0B6E54]/40 bg-emerald-50 px-5 text-sm font-bold text-[#0B6E54] transition hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/55 dark:text-emerald-300 dark:hover:bg-emerald-950/85"
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            disabled={exportBusy !== null}
+            onClick={() => void handleDownloadExport(false)}
+            className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl bg-[#2E2396] px-5 text-sm font-bold text-white shadow-xs transition hover:bg-[#231978] disabled:opacity-60 dark:bg-indigo-600 dark:hover:bg-indigo-500"
           >
-            <AppIcon name="folder_zip" className="text-xl" />
-            {vi.actions.exportZip}
-          </a>
+            <AppIcon name={exportBusy === 'xlsx' ? 'pending' : 'table_view'} className="text-xl" />
+            {exportBusy === 'xlsx' ? 'Đang xuất Excel...' : vi.actions.exportExcel}
+          </button>
+
+          <button
+            type="button"
+            disabled={exportBusy !== null}
+            onClick={() => void handleDownloadExport(true)}
+            className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-[#0B6E54]/40 bg-emerald-50 px-5 text-sm font-bold text-[#0B6E54] transition hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-500/40 dark:bg-emerald-950/55 dark:text-emerald-300 dark:hover:bg-emerald-950/85"
+          >
+            <AppIcon name={exportBusy === 'zip' ? 'pending' : 'folder_zip'} className="text-xl" />
+            {exportBusy === 'zip' ? 'Đang nén gói ZIP...' : vi.actions.exportZip}
+          </button>
         </div>
       </Card>
 

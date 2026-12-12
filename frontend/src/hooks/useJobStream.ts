@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api/endpoints';
+import { api, HttpError } from '../api/endpoints';
 import type { JobEventRecord, Transaction } from '../types/contract';
 
 export function useJobStream(jobId: string | null, onFinished?: (tx?: Transaction) => void) {
@@ -83,6 +83,8 @@ export function useJobStream(jobId: string | null, onFinished?: (tx?: Transactio
                 message: job.error || 'Quá trình xử lý chứng từ gặp sự cố.',
                 data: {},
               });
+            } else if (!finishedFired && job.status === 'done') {
+              notifyFinishedOnce(null);
             }
             return;
           }
@@ -91,7 +93,9 @@ export function useJobStream(jobId: string | null, onFinished?: (tx?: Transactio
           }
         } catch (err) {
           consecutiveFailures += 1;
-          if (consecutiveFailures >= 10 || closed) {
+          const isTerminalHttp =
+            err instanceof HttpError && (err.status === 401 || err.status === 403 || err.status === 404);
+          if (isTerminalHttp || consecutiveFailures >= 10 || closed) {
             setIsRunning(false);
             if (!closed) {
               handleEvent({
@@ -116,6 +120,7 @@ export function useJobStream(jobId: string | null, onFinished?: (tx?: Transactio
 
     const es = new EventSource(`/api/jobs/${jobId}/stream`);
     es.onmessage = (msg) => {
+      if (closed) return;
       try {
         const parsed = JSON.parse(msg.data) as JobEventRecord;
         handleEvent(parsed);

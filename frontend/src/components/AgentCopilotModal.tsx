@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -52,6 +52,12 @@ export function AgentCopilotModal({
       text: 'Chào anh/chị! Em là trợ lý sổ sách Keiki AI. Anh/chị có thể hỏi số liệu thu chi, tìm khoản chi lớn, kiểm tra ngưỡng doanh thu thuế hoặc nhờ em gộp chứng từ nghi trùng.',
     },
   ]);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [turns, busy, open]);
 
   const sendPrompt = async (messageText: string) => {
     const trimmed = messageText.trim();
@@ -59,11 +65,12 @@ export function AgentCopilotModal({
 
     setError(null);
     setBusy(true);
+    const historyPayload = turns.slice(-6).map((t) => ({ role: t.role, text: t.text }));
     setTurns((prev) => [...prev, { role: 'user', text: trimmed }]);
     setInput('');
 
     try {
-      const res = await api.chatWithAgent(trimmed, month);
+      const res = await api.chatWithAgent(trimmed, month, historyPayload);
       setTurns((prev) => [
         ...prev,
         {
@@ -79,6 +86,7 @@ export function AgentCopilotModal({
       }
     } catch (err) {
       setError((err as Error).message || 'Không thể kết nối tới trợ lý Keiki Agent.');
+      setInput(trimmed);
     } finally {
       setBusy(false);
     }
@@ -93,9 +101,12 @@ export function AgentCopilotModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[88vh] flex-col p-5 sm:max-w-2xl">
         <DialogHeader className="border-b border-border pb-3">
-          <DialogTitle className="flex items-center gap-2 text-lg font-bold text-foreground">
+          <DialogTitle className="flex flex-wrap items-center gap-2 text-lg font-bold text-foreground">
             <AppIcon name="psychology" className="text-xl text-[#2E2396] dark:text-indigo-400" />
-            Trợ lý kế toán Keiki AI
+            <span>Trợ lý kế toán Keiki AI</span>
+            <Badge variant="outline" className="font-mono text-xs font-semibold text-[#2E2396] dark:text-indigo-300">
+              Kỳ {month}
+            </Badge>
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
             Tra cứu nhanh sổ thu chi, tính thuế ước tính theo Thông tư 152 và hỗ trợ gộp chứng từ trùng có lưu vết kiểm toán.
@@ -182,6 +193,7 @@ export function AgentCopilotModal({
               Keiki Agent đang gọi công cụ kiểm tra sổ sách...
             </div>
           )}
+          <div ref={messagesEndRef} />
         </div>
 
         {error && (

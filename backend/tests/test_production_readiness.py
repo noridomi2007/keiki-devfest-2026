@@ -862,7 +862,7 @@ async def test_user_readiness_password_revocation_missing_amount_guard_and_zip_r
             assert r_zip.status_code == 200
             with zipfile.ZipFile(io.BytesIO(r_zip.content)) as zf:
                 csv_text = zf.read("doi_chieu_chung_tu.csv").decode("utf-8-sig")
-                assert "[Thieu_tep_goc:doc_missing_file]" in csv_text
+                assert "[Thiếu tệp gốc: doc_missing_file]" in csv_text
                 wb = openpyxl.load_workbook(io.BytesIO(zf.read("So_Ke_Toan_TT152_Keiki_2026-12.xlsx")))
                 s2a = wb["S2a-HKD_DoanhThu"]
                 s2c = wb["S2c-HKD_DoanhThuChiPhi"]

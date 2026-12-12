@@ -70,11 +70,10 @@ export function StepwiseTransform() {
   const [stageIdx, setStageIdx] = useState<number>(0);
   const isDesktopScroll = useRef(false);
 
-  // Check if we're on desktop (lg+) and not in a mobile preview frame
+  // Check if we're on desktop (lg+) and reduced motion is not preferred
   const checkDesktop = useCallback(() => {
     if (typeof window === 'undefined') return false;
     if (window.innerWidth < 1024) return false;
-    if (document.querySelector('.mobile-preview-frame')) return false;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
     return true;
   }, []);
@@ -159,10 +158,22 @@ export function StepwiseTransform() {
                 return (
                   <button
                     key={stage.id}
+                    id={`transform-tab-${stage.id}`}
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    aria-controls={`transform-panel-${stage.id}`}
+                    tabIndex={active ? 0 : -1}
                     onClick={() => selectStage(idx)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        selectStage((idx + 1) % STAGES.length);
+                      } else if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        selectStage((idx - 1 + STAGES.length) % STAGES.length);
+                      }
+                    }}
                     className={`relative inline-flex min-h-8 cursor-pointer items-center justify-start gap-1.5 rounded-md px-2.5 py-1.5 text-left text-xs font-semibold transition-colors sm:h-8 sm:justify-center sm:px-3 sm:py-0 ${
                       active
                         ? 'text-[#2E2396] dark:text-indigo-200'
@@ -203,7 +214,12 @@ export function StepwiseTransform() {
           </div>
 
           {/* Asymmetric Split Body */}
-          <div className="grid grid-cols-1 lg:grid-cols-12">
+          <div
+            role="tabpanel"
+            id={`transform-panel-${current.id}`}
+            aria-labelledby={`transform-tab-${current.id}`}
+            className="grid grid-cols-1 lg:grid-cols-12"
+          >
             {/* Left: Human Explanation */}
             <div className="flex min-w-0 flex-col justify-between border-b border-border p-6 sm:p-8 lg:col-span-5 lg:border-r lg:border-b-0">
               <AnimatePresence mode="wait">

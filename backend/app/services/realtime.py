@@ -70,8 +70,17 @@ class HouseholdEventHub:
 
         queues = self._subscribers.setdefault(hid, [])
         if len(queues) >= self.MAX_CLIENTS_PER_HOUSEHOLD:
-            # Evict the oldest idle subscriber for this household so a new tab always connects
-            queues.pop(0)
+            # Evict oldest idle subscriber cleanly via a close sentinel so its SSE generator exits
+            evicted_q = queues.pop(0)
+            if evicted_q.full():
+                try:
+                    evicted_q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                evicted_q.put_nowait({"type": "__close__"})
+            except Exception:
+                pass
 
         q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=self.QUEUE_MAXSIZE)
         queues.append(q)
@@ -89,6 +98,8 @@ class HouseholdEventHub:
                     break
                 try:
                     ev = await asyncio.wait_for(q.get(), timeout=20.0)
+                    if ev.get("type") == "__close__":
+                        break
                     yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
                 except asyncio.TimeoutError:
                     yield ": keep-alive\n\n"

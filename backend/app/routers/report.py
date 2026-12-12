@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 from typing import Any
 from fastapi import APIRouter, Depends, Query
+from backend.app.core.config import vn_today_iso
 from backend.app.models import PeriodLockRequest, PeriodLockState, ReportResponse
 from backend.app.repositories.memory import repo
 from backend.app.core.security import require_session
@@ -22,12 +22,11 @@ async def get_report(
     session: dict[str, Any] = Depends(require_session),
 ) -> ReportResponse:
     hid = str(session.get("hid", ""))
-    resolved_anchor = anchor or datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
     return await build_report(
         repo=repo,
         household_id=hid,
         period=period,
-        anchor=resolved_anchor,
+        anchor=anchor or vn_today_iso(),
     )
 
 

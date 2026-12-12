@@ -11,6 +11,37 @@ import type {
 
 import { getLocalMonthIso } from '../utils/money';
 
+export class HttpError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+  }
+}
+
+function extractApiErrorMessage(errBody: unknown, fallback: string): string {
+  if (!errBody || typeof errBody !== 'object') return fallback;
+  const obj = errBody as Record<string, unknown>;
+  const nested = obj.error as Record<string, unknown> | undefined;
+  if (nested && typeof nested.message === 'string' && nested.message.trim()) {
+    return nested.message;
+  }
+  const detail = obj.detail;
+  if (typeof detail === 'string' && detail.trim()) {
+    return detail;
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as Record<string, unknown> | string;
+    if (typeof first === 'string' && first.trim()) return first;
+    if (first && typeof first === 'object' && typeof first.msg === 'string') {
+      const loc = Array.isArray(first.loc) ? first.loc.filter((p) => p !== 'body').join('.') : '';
+      return loc ? `Dữ liệu chưa hợp lệ (${loc}): ${first.msg}` : first.msg;
+    }
+  }
+  return fallback;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const defaultHeaders: HeadersInit | undefined =
     typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : undefined;
@@ -29,18 +60,61 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     let msg = `Lỗi kết nối (${res.status})`;
     try {
       const errBody = await res.json();
-      if (errBody?.error?.message) {
-        msg = errBody.error.message;
-      }
+      msg = extractApiErrorMessage(errBody, msg);
     } catch {
       // ignore json parse error
     }
-    throw new Error(msg);
+    throw new HttpError(msg, res.status);
   }
   if (res.status === 204) {
     return undefined as T;
   }
   return (await res.json()) as T;
+}
+
+export async function downloadAuthorizedFile(url: string, fallbackFilename: string): Promise<void> {
+  const res = await fetch(url, { credentials: 'same-origin' });
+  if (!res.ok) {
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('keiki:unauthorized'));
+    }
+    let msg = `Không thể tải tệp (${res.status})`;
+    try {
+      const errBody = await res.json();
+      msg = extractApiErrorMessage(errBody, msg);
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new HttpError(msg, res.status);
+  }
+
+  let filename = fallbackFilename;
+  const disp = res.headers.get('content-disposition') || '';
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disp);
+  const plainMatch = /filename="?([^";]+)"?/i.exec(disp);
+  if (utf8Match?.[1]) {
+    try {
+      filename = decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      filename = utf8Match[1].trim();
+    }
+  } else if (plainMatch?.[1]) {
+    filename = plainMatch[1].trim();
+  }
+
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  }
 }
 
 export interface HouseholdLoginPayload {
@@ -275,10 +349,14 @@ export const api = {
       method: 'POST',
     }),
 
-  chatWithAgent: (message: string, month = getLocalMonthIso()) =>
+  chatWithAgent: (
+    message: string,
+    month = getLocalMonthIso(),
+    history?: Array<{ role: 'user' | 'agent'; text: string }>
+  ) =>
     requestJson<AgentChatResponse>('/api/agent/chat', {
       method: 'POST',
-      body: JSON.stringify({ message, month }),
+      body: JSON.stringify({ message, month, history }),
     }),
 
   getTelegramStatus: () =>
@@ -304,4 +382,20 @@ export const api = {
     ),
 
   getHouseholdBackupUrl: () => '/api/household/backup',
+
+  restoreHouseholdBackup: (payload: {
+    household?: Record<string, unknown> | null;
+    transactions: Array<Record<string, unknown>>;
+    locked_periods?: Record<string, unknown>;
+  }) =>
+    requestJson<{
+      status: string;
+      restored_transactions: number;
+      restored_locks: number;
+      household: SettingsStatus['household'];
+      message: string;
+    }>('/api/household/restore', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,7 +12,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { AppIcon } from '@/components/AppIcon';
-import { api } from '../api/endpoints';
+import { api, downloadAuthorizedFile } from '../api/endpoints';
 import type {
   QuotaSummary,
   SettingsStatus,
@@ -26,6 +26,12 @@ interface HouseholdProfileModalProps {
   household: SettingsStatus['household'] | undefined;
   quota?: QuotaSummary | null;
   onSaved: () => void;
+}
+
+const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
+
+function isSafeTelegramUrl(url: string | undefined | null): boolean {
+  return Boolean(url && /^https:\/\/(t\.me|telegram\.me)\//i.test(url.trim()));
 }
 
 export function HouseholdProfileModal({
@@ -60,9 +66,86 @@ export function HouseholdProfileModal({
   const [tgQrUrl, setTgQrUrl] = useState<string>('');
   const [tgBusy, setTgBusy] = useState(false);
   const [tgCopied, setTgCopied] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<{
+    filename: string;
+    household: Record<string, unknown> | null;
+    transactions: Array<Record<string, unknown>>;
+    locked_periods: Record<string, unknown>;
+  } | null>(null);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  const handleDownloadBackup = async () => {
+    setBackupBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      await downloadAuthorizedFile(api.getHouseholdBackupUrl(), 'keiki_backup.json');
+      setStatusMsg('Đã tải bản sao lưu dữ liệu JSON an toàn.');
+    } catch (err) {
+      setErrorMsg((err as Error).message || 'Không thể tải bản sao lưu JSON.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreJsonFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    if (file.size > MAX_BACKUP_BYTES) {
+      setErrorMsg('File sao lưu vượt quá giới hạn 5 MB. Vui lòng kiểm tra lại tệp JSON.');
+      return;
+    }
+    try {
+      const rawText = await file.text();
+      const parsed = JSON.parse(rawText) as {
+        household?: Record<string, unknown> | null;
+        transactions?: Array<Record<string, unknown>>;
+        locked_periods?: Record<string, unknown>;
+      };
+      if (!parsed || !Array.isArray(parsed.transactions)) {
+        throw new Error('File JSON không đúng cấu trúc bản sao lưu Keiki (thiếu danh sách transactions).');
+      }
+      setPendingRestore({
+        filename: file.name,
+        household: parsed.household ?? null,
+        transactions: parsed.transactions,
+        locked_periods: parsed.locked_periods ?? {},
+      });
+    } catch (err) {
+      setErrorMsg((err as Error).message || 'Không thể đọc tệp sao lưu JSON.');
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!pendingRestore) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setBusy(true);
+    try {
+      const res = await api.restoreHouseholdBackup({
+        household: pendingRestore.household,
+        transactions: pendingRestore.transactions,
+        locked_periods: pendingRestore.locked_periods,
+      });
+      setPendingRestore(null);
+      setStatusMsg(res.message);
+      onSaved();
+    } catch (err) {
+      setErrorMsg((err as Error).message || 'Không thể khôi phục bản sao lưu JSON.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
-    if (open && household) {
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (justOpened && household) {
       setName(household.name || '');
       setOwner(household.owner || '');
       setTaxCode(household.tax_code || '');
@@ -77,6 +160,7 @@ export function HouseholdProfileModal({
       );
       setStatusMsg(null);
       setErrorMsg(null);
+      setPendingRestore(null);
       setTgLinkCode(null);
       setTgQrUrl('');
       api
@@ -361,20 +445,74 @@ export function HouseholdProfileModal({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <a
-              href={api.getHouseholdBackupUrl()}
-              download
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/60 px-3 py-2 text-xs font-bold text-[#2E2396] hover:bg-accent dark:text-indigo-300"
-            >
-              <AppIcon name="download" className="text-sm" />
-              Tải bản sao lưu JSON toàn bộ sổ
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={backupBusy || busy}
+                onClick={() => void handleDownloadBackup()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-muted/60 px-3 py-2 text-xs font-bold text-[#2E2396] hover:bg-accent disabled:opacity-50 dark:text-indigo-300"
+              >
+                <AppIcon name={backupBusy ? 'pending' : 'download'} className="text-sm" />
+                {backupBusy ? 'Đang tải...' : 'Tải sao lưu JSON'}
+              </button>
+
+              <input
+                ref={restoreInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleRestoreJsonFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => restoreInputRef.current?.click()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-muted/60 px-3 py-2 text-xs font-bold text-[#0B6E54] hover:bg-accent disabled:opacity-50 dark:text-emerald-400"
+              >
+                <AppIcon name="upload_file" className="text-sm" />
+                Khôi phục từ file JSON
+              </button>
+            </div>
 
             <Button type="submit" size="sm" disabled={busy}>
               <AppIcon name="fact_check" className="text-sm" />
               Lưu hồ sơ HKD
             </Button>
           </div>
+
+          {pendingRestore && (
+            <div className="space-y-2 rounded-xl border border-amber-300/70 bg-amber-50/90 p-3 text-xs text-[#92400E] dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200">
+              <p className="font-bold">
+                Xác nhận khôi phục tệp <span className="font-mono">{pendingRestore.filename}</span>?
+              </p>
+              <p className="leading-relaxed">
+                Tệp chứa <strong>{pendingRestore.transactions.length}</strong> bút toán và{' '}
+                <strong>{Object.keys(pendingRestore.locked_periods).length}</strong> kỳ khóa sổ. Các bút toán khớp mã trong hộ sẽ được cập nhật lại.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="emerald"
+                  disabled={busy}
+                  onClick={() => void handleConfirmRestore()}
+                  className="h-8 text-xs font-bold"
+                >
+                  Đồng ý khôi phục
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => setPendingRestore(null)}
+                  className="h-8 text-xs font-bold"
+                >
+                  Hủy
+                </Button>
+              </div>
+            </div>
+          )}
         </form>
 
         {quota && (
@@ -476,15 +614,17 @@ export function HouseholdProfileModal({
                 . Gửi ảnh hóa đơn, VietQR hoặc ghi âm vào bot để ghi sổ ngay!
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href={tgStatus.bot_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0088cc] px-3 text-xs font-bold text-white hover:bg-[#0077b5]"
-                >
-                  <AppIcon name="open_in_new" className="text-sm" />
-                  Mở Telegram Bot
-                </a>
+                {isSafeTelegramUrl(tgStatus.bot_url) && (
+                  <a
+                    href={tgStatus.bot_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0088cc] px-3 text-xs font-bold text-white hover:bg-[#0077b5]"
+                  >
+                    <AppIcon name="open_in_new" className="text-sm" />
+                    Mở Telegram Bot
+                  </a>
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -544,15 +684,17 @@ export function HouseholdProfileModal({
                       </Button>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <a
-                        href={tgLinkCode.deep_link}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0088cc] px-3 text-xs font-bold text-white shadow-xs hover:bg-[#0077b5]"
-                      >
-                        <AppIcon name="open_in_new" className="text-sm" />
-                        Mở Telegram &amp; Liên kết ngay
-                      </a>
+                      {isSafeTelegramUrl(tgLinkCode.deep_link) && (
+                        <a
+                          href={tgLinkCode.deep_link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0088cc] px-3 text-xs font-bold text-white shadow-xs hover:bg-[#0077b5]"
+                        >
+                          <AppIcon name="open_in_new" className="text-sm" />
+                          Mở Telegram &amp; Liên kết ngay
+                        </a>
+                      )}
                       <Button
                         type="button"
                         variant="outline"

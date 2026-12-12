@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date as _date
 from typing import Any, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from agent.schemas import (
     AuditLogEntry,
     CategoryType,
@@ -14,6 +14,7 @@ from agent.schemas import (
     TransactionStatus,
     TransactionType,
 )
+from backend.app.core.config import vn_month_iso
 
 
 class DocumentRecord(BaseModel):
@@ -46,6 +47,16 @@ class JobRecord(BaseModel):
     error: str | None = None
 
 
+def _validate_calendar_date(val: str | None) -> str | None:
+    if val is None:
+        return None
+    try:
+        _date.fromisoformat(val)
+    except ValueError as exc:
+        raise ValueError("Ngày không tồn tại trong lịch (định dạng chuẩn YYYY-MM-DD).") from exc
+    return val
+
+
 class TransactionCreateRequest(BaseModel):
     date: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
     type: TransactionType
@@ -56,6 +67,11 @@ class TransactionCreateRequest(BaseModel):
     counterparty: str | None = Field(default=None, max_length=240)
     tax_code: str | None = Field(default=None, max_length=25)
     items: list[Item] = Field(default_factory=list, max_length=100)
+
+    @field_validator("date")
+    @classmethod
+    def _check_date(cls, v: str) -> str:
+        return _validate_calendar_date(v) or v
 
 
 class TransactionPatchRequest(BaseModel):
@@ -70,13 +86,18 @@ class TransactionPatchRequest(BaseModel):
     items: list[Item] | None = Field(default=None, max_length=100)
     status: TransactionStatus | None = None
 
+    @field_validator("date")
+    @classmethod
+    def _check_date(cls, v: str | None) -> str | None:
+        return _validate_calendar_date(v)
+
 
 class ConfirmRequest(BaseModel):
     merge_into_duplicate: bool = False
 
 
 class RejectRequest(BaseModel):
-    reason: str | None = None
+    reason: str | None = Field(default=None, max_length=300)
 
 
 class TransactionListResponse(BaseModel):
@@ -147,28 +168,37 @@ class ReportResponse(BaseModel):
 
 
 class HouseholdProfileUpdateRequest(BaseModel):
-    name: str
-    owner: str
-    tax_code: str = ""
-    address: str = ""
-    phone: str = ""
-    business_sector: str = "Thương mại & Dịch vụ tổng hợp"
+    name: str = Field(max_length=120)
+    owner: str = Field(max_length=120)
+    tax_code: str = Field(default="", max_length=30)
+    address: str = Field(default="", max_length=240)
+    phone: str = Field(default="", max_length=30)
+    business_sector: str = Field(default="Thương mại & Dịch vụ tổng hợp", max_length=120)
     revenue_tier: Literal["under_500m", "500m_to_3b", "over_3b"] = "500m_to_3b"
     tax_method: Literal["percentage_revenue", "net_income"] = "percentage_revenue"
 
 
 class PasswordChangeRequest(BaseModel):
-    current_password: str
-    new_password: str
-
-
-def _current_vn_month() -> str:
-    return datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m")
+    current_password: str = Field(max_length=256)
+    new_password: str = Field(max_length=256)
 
 
 class PeriodLockRequest(BaseModel):
-    month: str = Field(default_factory=_current_vn_month, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-    reason: str = ""
+    month: str = Field(default_factory=vn_month_iso, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    reason: str = Field(default="", max_length=300)
+
+
+class HouseholdBackupRestoreRequest(BaseModel):
+    household: dict[str, Any] | None = None
+    transactions: list[dict[str, Any]] = Field(default_factory=list, max_length=2500)
+    locked_periods: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("locked_periods")
+    @classmethod
+    def _cap_locked_periods(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if len(v) > 240:
+            raise ValueError("Danh sách kỳ khóa sổ vượt quá giới hạn tối đa (240 kỳ).")
+        return v
 
 
 class AgentChatToolCall(BaseModel):
@@ -178,8 +208,9 @@ class AgentChatToolCall(BaseModel):
 
 
 class AgentChatRequest(BaseModel):
-    message: str
-    month: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    message: str = Field(max_length=1000)
+    month: str | None = Field(default_factory=vn_month_iso, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    history: list[dict[str, str]] | None = Field(default=None, max_length=20)
 
 
 class AgentChatResponse(BaseModel):
@@ -190,5 +221,5 @@ class AgentChatResponse(BaseModel):
 
 
 class ApiKeyUpdateRequest(BaseModel):
-    gemini_api_key: str
-    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_api_key: str = Field(max_length=512)
+    gemini_model: str = Field(default="gemini-3.5-flash-lite", max_length=80)
