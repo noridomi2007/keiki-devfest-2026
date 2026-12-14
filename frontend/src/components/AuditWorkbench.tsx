@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AppIcon } from '@/components/AppIcon';
+import { AppIcon, type IconName } from '@/components/AppIcon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -21,7 +21,7 @@ interface SimStep {
   code: string;
   title: string;
   detail: string;
-  icon: string;
+  icon: IconName;
   tone?: 'indigo' | 'emerald' | 'crimson' | 'amber';
 }
 
@@ -30,7 +30,7 @@ interface WorkbenchScenario {
   tabLabel: string;
   tabTag: string;
   inputTypeLabel: string;
-  inputIcon: string;
+  inputIcon: IconName;
   inputHeader: string;
   inputLines: string[];
   pythonCheckLabel: string;
@@ -368,7 +368,7 @@ export function AuditWorkbench() {
                     value={item.id}
                     className={`relative h-8 w-full cursor-pointer justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors data-active:bg-transparent data-active:shadow-none sm:w-auto sm:px-3 ${
                       isActive
-                        ? 'text-[#2E2396] dark:text-indigo-200'
+                        ? 'text-brand-ink'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -381,7 +381,7 @@ export function AuditWorkbench() {
                     )}
                     <span className="relative z-10 inline-flex items-center gap-1.5">
                       {item.id === 'live_sandbox' && (
-                        <AppIcon name="tune" className="text-sm text-[#2E2396] dark:text-indigo-400" />
+                        <AppIcon name="tune" className="text-sm text-brand-ink" />
                       )}
                       <span>{item.label}</span>
                       <span className="hidden font-mono text-xs text-muted-foreground xl:inline">
@@ -403,7 +403,7 @@ export function AuditWorkbench() {
                     variant="outline"
                     size="sm"
                     onClick={() => setReplayNonce((n) => n + 1)}
-                    className="h-8 self-start text-xs font-semibold text-[#2E2396] sm:self-center dark:text-indigo-300"
+                    className="self-start text-xs font-semibold text-brand-ink sm:self-center"
                   />
                 }
               >
@@ -417,7 +417,7 @@ export function AuditWorkbench() {
           ) : (
             <Badge
               variant="outline"
-              className="self-start border-[#2E2396]/30 font-mono text-[#2E2396] sm:self-center dark:border-indigo-400/35 dark:text-indigo-300"
+              className="self-start border-brand-ink/30 font-mono text-brand-ink sm:self-center"
             >
               Thử chỉnh số xem kiểm tra trực tiếp
             </Badge>
@@ -432,7 +432,7 @@ export function AuditWorkbench() {
               <div className="space-y-5">
                 <div className="rounded-xl border border-border bg-muted/45 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2E2396] dark:text-indigo-300">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-ink">
                       <AppIcon name="edit_note" className="text-base" />
                       Thử nhập như đang đứng ở quầy
                     </span>
@@ -454,7 +454,7 @@ export function AuditWorkbench() {
                         type="text"
                         value={sandboxPartner}
                         onChange={(e) => setSandboxPartner(e.target.value)}
-                        className="mt-1.5 bg-card text-sm font-medium"
+                        className="mt-1.5 bg-card font-medium"
                       />
                     </div>
 
@@ -465,7 +465,7 @@ export function AuditWorkbench() {
                           className="flex items-center justify-between text-xs font-semibold text-foreground"
                         >
                           <span>Số lượng nhập</span>
-                          <span className="font-mono font-bold text-[#2E2396] tabular-nums dark:text-indigo-300">
+                          <span className="font-mono font-bold text-brand-ink tabular-nums">
                             {sandboxQty} kg
                           </span>
                         </label>
@@ -476,7 +476,7 @@ export function AuditWorkbench() {
                           max={20}
                           value={sandboxQty}
                           onChange={(e) => setSandboxQty(Number(e.target.value))}
-                          className="mt-2.5 h-2 w-full cursor-pointer accent-[#2E2396] dark:accent-indigo-400"
+                          className="mt-1 h-7 w-full cursor-pointer py-2 accent-[#2E2396] dark:accent-indigo-400"
                         />
                       </div>
 
@@ -489,8 +489,8 @@ export function AuditWorkbench() {
                           <span
                             className={`font-mono font-bold tabular-nums ${
                               hasPriceShock
-                                ? 'text-[#92400E] dark:text-amber-300'
-                                : 'text-[#0B6E54] dark:text-emerald-400'
+                                ? 'text-amber-ink'
+                                : 'text-emerald-ink'
                             }`}
                           >
                             {formatCurrencyVi(sandboxUnitPrice)}
@@ -504,7 +504,7 @@ export function AuditWorkbench() {
                           step={10000}
                           value={sandboxUnitPrice}
                           onChange={(e) => setSandboxUnitPrice(Number(e.target.value))}
-                          className="mt-2.5 h-2 w-full cursor-pointer accent-[#2E2396] dark:accent-indigo-400"
+                          className="mt-1 h-7 w-full cursor-pointer py-2 accent-[#2E2396] dark:accent-indigo-400"
                         />
                       </div>
                     </div>
@@ -716,11 +716,11 @@ export function AuditWorkbench() {
                   <div className="overflow-hidden rounded-xl border border-border bg-card">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/60 px-3.5 py-2.5 sm:px-4">
                       <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
-                        <AppIcon name="terminal" className="text-sm text-[#2E2396] dark:text-indigo-400" />
+                        <AppIcon name="terminal" className="text-sm text-brand-ink" />
                         python_auditor.py — Kiểm toán trực tiếp
                       </span>
                       <Badge variant={sandboxPassed ? 'emerald' : 'destructive'}>
-                        {sandboxPassed ? 'PASS — GHI SỔ' : 'HOLD — CẦN HỎI LẠI'}
+                        {sandboxPassed ? 'HỢP LỆ (GHI SỔ)' : 'TẠM GIỮ (CẦN HỎI)'}
                       </Badge>
                     </div>
                     <div className="divide-y divide-border font-mono text-xs">
@@ -772,7 +772,7 @@ export function AuditWorkbench() {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
-                        <AppIcon name="terminal" className="text-base text-[#2E2396] dark:text-indigo-400" />
+                        <AppIcon name="terminal" className="text-base text-brand-ink" />
                         {scenario.pythonCheckLabel}
                       </span>
                       {isComplete && (
@@ -789,11 +789,11 @@ export function AuditWorkbench() {
 
                 {/* Simulated Vietnamese Lined Ledger Row ("Sổ Ô Ly") */}
                 <div className="notebook-ledger overflow-hidden rounded-xl border border-border">
-                  <div className="flex flex-col items-start gap-1 border-b border-border bg-[#FFFDF5] px-4 py-2.5 pl-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:pl-16 dark:bg-[#161E33]">
+                  <div className="flex flex-col items-start gap-1 border-b border-border bg-paper-warm px-4 py-2.5 pl-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:pl-16">
                     <span className="text-xs font-bold text-foreground">
                       Kết quả dự kiến trên Sổ Kế toán Ô Ly
                     </span>
-                    <span className="font-mono text-xs font-semibold text-[#2E2396] dark:text-indigo-300">
+                    <span className="font-mono text-xs font-semibold text-brand-ink">
                       {isSandbox
                         ? 'S2d-HKD (Vật liệu / Hàng hóa)'
                         : scenario.ledgerRow.bookSheet}
@@ -838,14 +838,14 @@ export function AuditWorkbench() {
                       <div
                         className={`mt-2 text-xs font-semibold ${
                           isSandbox && !sandboxPassed
-                            ? 'text-[#B91C1C] dark:text-red-400'
-                            : 'text-[#2E2396] dark:text-indigo-300'
+                            ? 'text-crimson-ink'
+                            : 'text-brand-ink'
                         }`}
                       >
                         {isSandbox
                           ? sandboxAlerts.length > 0
                             ? `Tạm dừng vì: ${sandboxAlerts.join(' + ')}`
-                            : 'Hợp lệ — tự động cộng dồn tồn kho S2d-HKD'
+                            : 'Hợp lệ, tự động cộng dồn tồn kho S2d-HKD'
                           : scenario.ledgerRow.taxNote}
                       </div>
                     </div>
@@ -896,20 +896,20 @@ export function AuditWorkbench() {
 
                 {/* Live Warning Explain for Interactive Sandbox */}
                 {isSandbox && sandboxAlerts.length > 0 && (
-                  <div className="rounded-xl border border-amber-300/60 bg-[#FFFDF5] p-4 text-xs leading-relaxed text-foreground dark:border-amber-500/30 dark:bg-amber-950/30">
-                    <span className="font-bold text-[#B91C1C] dark:text-red-400">Câu hỏi Keiki sẽ hỏi chủ hộ: </span>
+                  <div className="rounded-xl border border-amber-300/60 bg-paper-warm p-4 text-xs leading-relaxed text-foreground dark:border-amber-500/30">
+                    <span className="font-bold text-crimson-ink">Câu hỏi Keiki sẽ hỏi chủ hộ: </span>
                     {sandboxSimulateDup
                       ? 'Khoản chuyển khoản VietQR này có thanh toán cho hóa đơn giấy #TX-104 hay là đơn mới? '
                       : ''}
                     {hasPriceShock
-                      ? `Đơn giá ${formatCurrencyVi(sandboxUnitPrice)} đang cao hơn ${priceDeviationPct}% so với giá tháng trước (180.000 đ). Bạn kiểm tra lại xem có lỡ bấm dư số không nhé?`
+                      ? `Đơn giá ${formatCurrencyVi(sandboxUnitPrice)} đang cao hơn ${priceDeviationPct}% so với giá tháng trước (180.000 đ). Anh/chị kiểm tra lại xem có lỡ bấm dư số không nhé.`
                       : ''}
                   </div>
                 )}
 
                 {/* Interactive Resolution Widget for Cross Duplicate Preset */}
                 {!isSandbox && isComplete && selectedId === 'cross_transfer' && scenario.questionText && (
-                  <div className="audit-step-enter rounded-xl border border-border bg-[#FFFDF5] p-4 dark:bg-[#161E33]">
+                  <div className="audit-step-enter rounded-xl border border-border bg-paper-warm p-4">
                     <div className="flex items-start gap-2.5">
                       <AppIcon name="psychology_alt" className="mt-0.5 shrink-0 text-xl text-[#B91C1C] dark:text-red-400" />
                       <div className="min-w-0 flex-1">

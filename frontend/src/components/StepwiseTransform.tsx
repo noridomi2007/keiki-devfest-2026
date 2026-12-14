@@ -1,11 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
-import {
-  AnimatePresence,
-  motion,
-  useMotionValueEvent,
-  useScroll,
-  useSpring,
-} from 'motion/react';
+import { useRef, useState, type KeyboardEvent } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { AppIcon } from '@/components/AppIcon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,7 +8,7 @@ import { Stamp } from './Stamp';
 
 interface TransformStage {
   id: 'raw' | 'parsed' | 'audited' | 'ledger';
-  roman: string;
+  stepNum: string;
   label: string;
   headline: string;
   summary: string;
@@ -25,124 +19,76 @@ interface TransformStage {
 const STAGES: TransformStage[] = [
   {
     id: 'raw',
-    roman: 'I',
-    label: 'Hóa đơn / Câu nói gốc',
+    stepNum: '1',
+    label: 'Hóa đơn & Câu nói gốc',
     headline: 'Chủ quán chỉ việc chụp tờ giấy hoặc nói lướt qua loa',
     summary:
-      'Không cần ngồi gõ từng món vào bảng Excel. Chụp vội tờ phiếu giao hàng chữ viết tay hay đọc một câu giữa lúc đang bận khách đều được.',
+      'Không cần ngồi gõ từng món vào bảng Excel. Chụp vội tờ phiếu giao hàng viết tay hay đọc một câu giữa lúc đang bận khách đều được.',
     badgeText: 'Dữ liệu thô tại quầy',
     badgeTone: 'outline',
   },
   {
     id: 'parsed',
-    roman: 'II',
+    stepNum: '2',
     label: 'Nhặt đúng món & tiền',
     headline: 'Tự đọc ra ngày tháng, tên hàng, số lượng và cách trả tiền',
     summary:
-      'Những cách nói đời thường như "5 ký", "trăm tám" hay "trả tiền mặt rồi" được đổi thành con số rõ ràng để bạn nhìn phát biết ngay.',
+      'Những cách nói đời thường như "5 ký", "trăm tám" hay "trả tiền mặt rồi" được đổi thành con số rõ ràng để anh/chị nhìn là biết ngay.',
     badgeText: 'Đã xếp gọn thông tin',
     badgeTone: 'secondary',
   },
   {
     id: 'audited',
-    roman: 'III',
+    stepNum: '3',
     label: 'Dò nhầm lẫn trước khi lưu',
     headline: 'Tự nhân lại tiền, so giá tháng trước và tìm bill chuyển khoản trùng',
     summary:
-      'Thay vì tin ngay chữ đọc được, phần mềm tự bấm máy tính kiểm tra phép nhân và rà xem sáng giờ có khoản chuyển khoản nào giống hệt chưa.',
+      'Thay vì tin ngay chữ đọc được, phần mềm tự kiểm tra phép nhân và rà xem gần đây có khoản chuyển khoản nào giống hệt chưa.',
     badgeText: 'Kiểm tra chéo 3 bước',
     badgeTone: 'emerald',
   },
   {
     id: 'ledger',
-    roman: 'IV',
+    stepNum: '4',
     label: 'Lên sổ thuế gọn gàng',
     headline: 'Ghi vào đúng cuốn sổ S2d-HKD kèm ảnh gốc để dành cuối quý',
     summary:
-      'Xong xuôi mới đóng dấu lưu sổ. Cuối tháng hay khi cần vay vốn ngân hàng, chỉ cần tải tệp Excel sạch sẽ kèm đủ ảnh hóa đơn đi kèm.',
+      'Xong xuôi mới đóng dấu lưu sổ. Cuối tháng hay khi cần vay vốn ngân hàng, chỉ cần tải tệp Excel sạch kèm đủ ảnh hóa đơn đi kèm.',
     badgeText: 'Sẵn sàng xuất sổ Excel',
     badgeTone: 'emerald',
   },
 ];
 
 export function StepwiseTransform() {
-  const trackRef = useRef<HTMLDivElement | null>(null);
   const [stageIdx, setStageIdx] = useState<number>(0);
-  const isDesktopScroll = useRef(false);
-
-  // Check if we're on desktop (lg+) and not in a mobile preview frame
-  const checkDesktop = useCallback(() => {
-    if (typeof window === 'undefined') return false;
-    if (window.innerWidth < 1024) return false;
-    if (document.querySelector('.mobile-preview-frame')) return false;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
-    return true;
-  }, []);
-
-  const { scrollYProgress } = useScroll({
-    target: trackRef,
-    offset: ['start start', 'end end'],
-  });
-
-  const smoothProgress = useSpring(scrollYProgress, {
-    stiffness: 220,
-    damping: 30,
-    restDelta: 0.002,
-  });
-
-  useMotionValueEvent(scrollYProgress, 'change', (latest) => {
-    if (!checkDesktop()) return;
-    isDesktopScroll.current = true;
-    // Map scroll progress [0..1] evenly across all 4 stages
-    // We use a slightly narrowed range so the first and last stages get proper time
-    const adjusted = Math.max(0, Math.min(1, (latest - 0.05) / 0.9));
-    const nextIdx = Math.min(STAGES.length - 1, Math.floor(adjusted * STAGES.length));
-    setStageIdx((prev) => (prev === nextIdx ? prev : nextIdx));
-  });
-
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const current = STAGES[stageIdx];
 
-  const selectStage = (idx: number) => {
-    setStageIdx(idx);
-    if (!checkDesktop()) return;
-    const track = trackRef.current;
-    if (!track) return;
-    const rect = track.getBoundingClientRect();
-    const docTop = rect.top + window.scrollY;
-    const trackHeight = track.offsetHeight;
-    const viewH = window.innerHeight;
-    // Total scrollable distance within the track
-    const scrollable = trackHeight - viewH;
-    // Map stage index to scroll position within the track
-    const ratio = idx / STAGES.length;
-    const targetScroll = docTop + ratio * scrollable + scrollable * 0.05;
-    window.scrollTo({
-      top: Math.round(targetScroll),
-      behavior: 'smooth',
-    });
-  };
-
   const handleNext = () => {
-    const nextIdx = (stageIdx + 1) % STAGES.length;
-    selectStage(nextIdx);
+    setStageIdx((prev) => (prev + 1) % STAGES.length);
   };
 
-  // The track height determines how much scroll "distance" is consumed
-  // by cycling through the 4 stages before the page continues scrolling.
-  // 300vh = roughly 3 screen-heights of scrolling dedicated to cycling all 4 steps.
+  const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % STAGES.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + STAGES.length) % STAGES.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = STAGES.length - 1;
+    if (nextIdx !== null) {
+      e.preventDefault();
+      setStageIdx(nextIdx);
+      tabRefs.current[nextIdx]?.focus();
+    }
+  };
+
   return (
-    <div ref={trackRef} className="lg:relative lg:min-h-[300vh]">
-      <div className="lg:sticky lg:top-16">
-        <Card className="card-interactive min-w-0 gap-0 overflow-hidden border-[#2E2396]/15 py-0 shadow-md shadow-slate-900/5 dark:border-indigo-400/20">
-          {/* Desktop Scroll-Driven GPU Progress Line */}
+    <div>
+      <div>
+        <Card className="card-interactive min-w-0 gap-0 overflow-hidden border-brand-ink/15 py-0 shadow-md shadow-slate-900/5">
+          {/* Linear Progress Bar */}
           <div className="relative h-1 w-full overflow-hidden bg-muted">
-            <motion.div
-              aria-hidden="true"
-              style={{ scaleX: smoothProgress, transformOrigin: '0% 50%' }}
-              className="hidden h-full w-full bg-gradient-to-r from-[#2E2396] to-[#0B6E54] lg:block"
-            />
             <div
-              className="h-full bg-[#2E2396] transition-all duration-300 lg:hidden dark:bg-indigo-500"
+              className="h-full bg-primary transition-[width] duration-300 ease-out"
               style={{ width: `${((stageIdx + 1) / STAGES.length) * 100}%` }}
             />
           </div>
@@ -159,13 +105,20 @@ export function StepwiseTransform() {
                 return (
                   <button
                     key={stage.id}
+                    ref={(el) => {
+                      tabRefs.current[idx] = el;
+                    }}
+                    id={`transform-tab-${stage.id}`}
                     type="button"
                     role="tab"
+                    tabIndex={active ? 0 : -1}
                     aria-selected={active}
-                    onClick={() => selectStage(idx)}
-                    className={`relative inline-flex min-h-8 cursor-pointer items-center justify-start gap-1.5 rounded-md px-2.5 py-1.5 text-left text-xs font-semibold transition-colors sm:h-8 sm:justify-center sm:px-3 sm:py-0 ${
+                    aria-controls={`transform-panel-${stage.id}`}
+                    onClick={() => setStageIdx(idx)}
+                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                    className={`relative inline-flex min-h-9 cursor-pointer items-center justify-start gap-1.5 rounded-md px-2.5 py-1.5 text-left text-xs font-semibold transition-colors sm:h-8 sm:justify-center sm:px-3 sm:py-0 ${
                       active
-                        ? 'text-[#2E2396] dark:text-indigo-200'
+                        ? 'text-brand-ink'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -177,7 +130,7 @@ export function StepwiseTransform() {
                       />
                     )}
                     <span className="relative z-10 inline-flex items-center gap-1.5">
-                      <span className="font-mono font-bold text-[#2E2396] dark:text-indigo-400">{stage.roman}.</span>
+                      <span className="font-mono font-bold text-brand-ink">{stage.stepNum}.</span>
                       <span>{stage.label}</span>
                     </span>
                   </button>
@@ -186,15 +139,12 @@ export function StepwiseTransform() {
             </div>
 
             <div className="flex items-center justify-end gap-2">
-              <span className="hidden font-mono text-xs text-muted-foreground xl:inline">
-                Cuộn trang hoặc bấm chọn
-              </span>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={handleNext}
-                className="h-8 w-full text-xs font-bold text-[#2E2396] sm:w-auto dark:text-indigo-300"
+                className="w-full font-bold text-brand-ink sm:w-auto"
               >
                 <span>{stageIdx === STAGES.length - 1 ? 'Xem lại từ đầu' : 'Bước tiếp theo'}</span>
                 <AppIcon name="arrow_forward" className="text-sm" />
@@ -203,21 +153,26 @@ export function StepwiseTransform() {
           </div>
 
           {/* Asymmetric Split Body */}
-          <div className="grid grid-cols-1 lg:grid-cols-12">
+          <div
+            id={`transform-panel-${current.id}`}
+            role="tabpanel"
+            aria-labelledby={`transform-tab-${current.id}`}
+            className="grid grid-cols-1 lg:grid-cols-12"
+          >
             {/* Left: Human Explanation */}
             <div className="flex min-w-0 flex-col justify-between border-b border-border p-6 sm:p-8 lg:col-span-5 lg:border-r lg:border-b-0">
               <AnimatePresence mode="wait">
                 <motion.div
                   key={current.id}
-                  initial={{ opacity: 0, y: 14 }}
+                  initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   className="space-y-3"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-[#2E2396] dark:text-indigo-400">
-                      BƯỚC {current.roman} / IV
+                    <span className="font-mono text-xs font-bold text-brand-ink">
+                      BƯỚC {current.stepNum} / 4
                     </span>
                     <Badge variant={current.badgeTone}>{current.badgeText}</Badge>
                   </div>
@@ -228,21 +183,25 @@ export function StepwiseTransform() {
                 </motion.div>
               </AnimatePresence>
 
-              <div className="mt-6 flex items-center gap-1.5 pt-4">
+              <div className="mt-4 flex items-center gap-1 pt-2">
                 {STAGES.map((st, idx) => (
                   <button
                     key={st.id}
                     type="button"
                     aria-label={`Chuyển đến ${st.label}`}
-                    onClick={() => selectStage(idx)}
-                    className={`h-1.5 cursor-pointer rounded-full transition-all ${
-                      idx === stageIdx
-                        ? 'w-8 bg-[#2E2396] dark:bg-indigo-400'
-                        : idx < stageIdx
-                          ? 'w-4 bg-[#0B6E54] dark:bg-emerald-400'
-                          : 'w-4 bg-muted hover:bg-border'
-                    }`}
-                  />
+                    onClick={() => setStageIdx(idx)}
+                    className="inline-flex min-h-9 min-w-7 cursor-pointer items-center justify-center px-1"
+                  >
+                    <span
+                      className={`h-1.5 rounded-full transition-all ${
+                        idx === stageIdx
+                          ? 'w-8 bg-primary'
+                          : idx < stageIdx
+                            ? 'w-4 bg-emerald-ink'
+                            : 'w-4 bg-muted hover:bg-border'
+                      }`}
+                    />
+                  </button>
                 ))}
               </div>
             </div>
@@ -259,7 +218,7 @@ export function StepwiseTransform() {
                     transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
                     className="space-y-4"
                   >
-                    <div className="relative overflow-hidden rounded-xl border border-border bg-[#FFFDF5] p-5 font-mono text-xs leading-relaxed text-foreground dark:bg-[#161E33]">
+                    <div className="relative overflow-hidden rounded-xl border border-border bg-paper-warm p-5 font-mono text-xs leading-relaxed text-foreground">
                       <div aria-hidden="true" className="scan-beam" />
                       <div className="relative z-10 flex items-center justify-between border-b border-dashed border-border pb-2 text-muted-foreground">
                         <span>PHIẾU GIAO HÀNG #104</span>
@@ -272,7 +231,7 @@ export function StepwiseTransform() {
                       </div>
                     </div>
                     <div className="flex items-start gap-2.5 rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
-                      <AppIcon name="mic" className="mt-0.5 shrink-0 text-base text-[#2E2396] dark:text-indigo-400" />
+                      <AppIcon name="mic" className="mt-0.5 shrink-0 text-base text-brand-ink" />
                       <span>
                         Hoặc chỉ cần bấm mic nói nhanh:{' '}
                         <strong className="text-foreground">
@@ -308,7 +267,7 @@ export function StepwiseTransform() {
                         <span className="text-muted-foreground">{row.k}</span>
                         <span
                           className={`font-bold ${
-                            row.mono ? 'font-mono text-[#2E2396] tabular-nums dark:text-indigo-300' : 'text-foreground'
+                            row.mono ? 'font-mono text-brand-ink tabular-nums' : 'text-foreground'
                           }`}
                         >
                           {row.v}

@@ -6,7 +6,7 @@ import { KeikiMark } from '../components/KeikiMark';
 import { AppIcon } from '@/components/AppIcon';
 
 const LOGIN_GUIDE_TEXT =
-  'Xin chào quý doanh nghiệp và hộ kinh doanh. Bạn có thể đăng nhập bằng Google hoặc đăng ký bằng số điện thoại để mở sổ kế toán Keiki.';
+  'Xin chào anh/chị chủ hộ kinh doanh và doanh nghiệp vừa và nhỏ. Anh/chị có thể đăng nhập bằng Google hoặc đăng ký bằng số điện thoại để mở sổ kế toán Keiki.';
 
 function trySpeakGuideLocally(text: string, onUnsupported: () => void): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) {
@@ -114,7 +114,7 @@ export function LoginPage({
               size="sm"
               onClick={onOpenMobileModal}
               aria-label="Mở trên điện thoại bằng mã QR"
-              className="h-10 border-[#2E2396]/30 text-xs font-bold text-[#2E2396] dark:border-indigo-400/35 dark:text-indigo-300"
+              className="h-10 border-brand-ink/30 text-xs font-bold text-brand-ink"
             >
               <AppIcon name="qr_code_scanner" className="text-base" />
               <span className="hidden sm:inline">Mở trên Điện thoại</span>
@@ -167,7 +167,10 @@ export function LoginPage({
 
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-4 sm:px-6">
         {guideBannerOpen && (
-          <div className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-[#2E2396]/25 bg-indigo-50/75 px-4 py-3 text-xs leading-relaxed text-[#2E2396] dark:border-indigo-400/35 dark:bg-indigo-950/50 dark:text-indigo-200">
+          <div
+            role="status"
+            className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-brand-ink/25 bg-indigo-50/75 px-4 py-3 text-xs leading-relaxed text-brand-ink dark:bg-indigo-950/50"
+          >
             <div className="flex items-start gap-2">
               <AppIcon name="info" className="mt-0.5 shrink-0 text-base" />
               <span>{LOGIN_GUIDE_TEXT}</span>
@@ -175,7 +178,7 @@ export function LoginPage({
             <button
               type="button"
               onClick={() => setGuideBannerOpen(false)}
-              className="shrink-0 cursor-pointer font-bold underline"
+              className="min-h-8 shrink-0 cursor-pointer px-2 font-bold underline"
             >
               Đóng
             </button>

@@ -1,7 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { api, type HouseholdLoginPayload } from './api/endpoints';
@@ -72,9 +79,17 @@ export function App() {
   const [showMobileModal, setShowMobileModal] = useState(false);
   const [showAgentModal, setShowAgentModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [activeMonth, setActiveMonth] = useState(() => getLocalMonthIso());
+
+  const scrollTopRespectingMotion = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+  }, []);
 
   const setActiveTab = useCallback((nextTab: ActiveTab) => {
     stopSpeakingVietnamese();
@@ -192,14 +207,14 @@ export function App() {
                   ? 'Đã ghi sổ'
                   : 'Cần hỏi lại'
                 : 'Đã cập nhật';
-            setStatusBanner(`Telegram vừa đồng bộ: ${cp}${amt} — ${statusText}`);
+            setStatusBanner(`Telegram vừa đồng bộ: ${cp}${amt} (${statusText})`);
             if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
             bannerTimerRef.current = window.setTimeout(() => setStatusBanner(null), 5000);
           }
         } else if (ev.type === 'telegram_link_changed') {
           setStatusBanner(
             ev.linked
-              ? 'Đã liên kết Telegram Bot thành công — dữ liệu sẽ tự động đồng bộ!'
+              ? 'Đã liên kết Telegram Bot thành công. Dữ liệu sẽ tự động đồng bộ.'
               : 'Đã ngắt liên kết Telegram Bot khỏi hộ kinh doanh.'
           );
           if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
@@ -237,6 +252,8 @@ export function App() {
 
   const handleLogout = async () => {
     stopSpeakingVietnamese();
+    setConfirmLogout(false);
+    setShowMobileMenu(false);
     try {
       await api.logout();
     } catch {
@@ -264,7 +281,7 @@ export function App() {
           onNavigateLogin={(mode = 'login') => {
             setAuthInitialMode(mode);
             navigateUnauthView('login');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            scrollTopRespectingMotion();
           }}
           onLoginSuccess={handleLoginSuccess}
         />
@@ -277,7 +294,7 @@ export function App() {
           onOpenMobileModal={() => setShowMobileModal(true)}
           onBackToLanding={() => {
             navigateUnauthView('landing');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            scrollTopRespectingMotion();
           }}
           initialMode={authInitialMode}
           onLoginSuccess={handleLoginSuccess}
@@ -294,20 +311,20 @@ export function App() {
               {hh?.picture && !avatarError ? (
                 <img
                   src={hh.picture}
-                  alt={hh.owner || 'Avatar'}
+                  alt={hh.owner || 'Ảnh đại diện'}
                   referrerPolicy="no-referrer"
                   onError={() => setAvatarError(true)}
-                  className="h-10 w-10 shrink-0 rounded-xl border border-[#2E2396] object-cover shadow-xs sm:h-11 sm:w-11 dark:border-indigo-400"
+                  className="h-10 w-10 shrink-0 rounded-xl border border-brand-ink object-cover shadow-xs sm:h-11 sm:w-11"
                 />
               ) : (
                 <KeikiMark className="h-10 w-10 shrink-0 sm:h-11 sm:w-11" />
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <h1 className="font-heading truncate text-base font-extrabold tracking-tight text-[#2E2396] sm:text-xl dark:text-indigo-300">
+                  <h1 className="font-heading truncate text-base font-extrabold tracking-tight text-brand-ink sm:text-xl">
                     {vi.appName}
                   </h1>
-                  <Badge variant="secondary" className="max-w-[140px] truncate text-[#2E2396] sm:max-w-none dark:text-indigo-300">
+                  <Badge variant="secondary" className="max-w-[140px] truncate text-brand-ink sm:max-w-none">
                     {hh?.owner || 'Chủ hộ kinh doanh'}
                   </Badge>
                   {hh?.email && (
@@ -315,7 +332,7 @@ export function App() {
                       variant="outline"
                       className="hidden max-w-[180px] truncate text-[#1D4ED8] xl:inline-flex dark:text-sky-300"
                     >
-                      G {hh.email}
+                      Google: {hh.email}
                     </Badge>
                   )}
                 </div>
@@ -340,54 +357,12 @@ export function App() {
                 size="sm"
                 variant="secondary"
                 onClick={() => setShowAgentModal(true)}
+                aria-label="Hỏi trợ lý kế toán Keiki AI"
                 title="Hỏi trợ lý kế toán Keiki AI"
-                className="h-9 px-2.5 text-xs font-bold text-[#2E2396] dark:text-indigo-300"
+                className="h-9 px-2.5 text-xs font-bold text-brand-ink"
               >
                 <AppIcon name="psychology" className="text-base" />
-                <span className="hidden sm:inline">Hỏi AI</span>
-              </Button>
-
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setShowProfileModal(true)}
-                title="Hồ sơ Hộ kinh doanh & Sao lưu"
-                className="h-9 px-2.5 text-xs font-bold text-foreground"
-              >
-                <AppIcon name="tune" className="text-base" />
-                <span className="hidden md:inline">Hồ sơ HKD</span>
-              </Button>
-
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => setShowMobileModal(true)}
-                      className="h-9 px-2.5 text-xs font-bold"
-                    />
-                  }
-                >
-                  <AppIcon name="smartphone" className="text-base" />
-                  <span className="hidden sm:inline">Điện thoại / QR</span>
-                </TooltipTrigger>
-                <TooltipContent>Quét mã QR để mở Keiki trên điện thoại</TooltipContent>
-              </Tooltip>
-
-              <Button
-                type="button"
-                size="sm"
-                variant={isDark ? 'default' : 'outline'}
-                onClick={toggleTheme}
-                aria-pressed={isDark}
-                aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-                title={isDark ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối'}
-                className="h-9 px-2.5 text-xs font-bold"
-              >
-                <AppIcon name={isDark ? 'sun' : 'moon'} className="text-base" />
-                <span className="hidden sm:inline">{isDark ? 'Sáng' : 'Tối'}</span>
+                <span>Hỏi AI</span>
               </Button>
 
               <Button
@@ -401,25 +376,109 @@ export function App() {
                 className="h-9 px-2.5 text-xs font-bold"
               >
                 <AppIcon name="format_size" className="text-base" />
-                <span className="hidden sm:inline">{vi.actions.largeText}</span>
+                <span>{vi.actions.largeText}</span>
               </Button>
+
+              {/* Mobile consolidated menu button to avoid cramped unlabeled icons and accidental logout */}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setShowMobileMenu(true)}
+                aria-label="Mở menu tài khoản, giao diện và QR"
+                className="h-9 px-2.5 text-xs font-bold sm:hidden"
+              >
+                <AppIcon name="tune" className="text-base" />
+                <span>Tùy chọn</span>
+              </Button>
+
+              {/* Desktop & tablet secondary controls */}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setShowProfileModal(true)}
+                title="Hồ sơ Hộ kinh doanh & Sao lưu"
+                className="hidden h-9 px-2.5 text-xs font-bold text-foreground sm:inline-flex"
+              >
+                <AppIcon name="tune" className="text-base" />
+                <span className="hidden md:inline">Hồ sơ HKD</span>
+              </Button>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setShowMobileModal(true)}
+                      className="hidden h-9 px-2.5 text-xs font-bold sm:inline-flex"
+                    />
+                  }
+                >
+                  <AppIcon name="smartphone" className="text-base" />
+                  <span>Điện thoại / QR</span>
+                </TooltipTrigger>
+                <TooltipContent>Quét mã QR để mở Keiki trên điện thoại</TooltipContent>
+              </Tooltip>
 
               <Button
                 type="button"
                 size="sm"
-                variant="destructive"
-                onClick={handleLogout}
-                title="Đổi tài khoản / Đăng xuất"
-                className="h-9 px-2.5 text-xs font-bold"
+                variant={isDark ? 'default' : 'outline'}
+                onClick={toggleTheme}
+                aria-pressed={isDark}
+                aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+                title={isDark ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối'}
+                className="hidden h-9 px-2.5 text-xs font-bold sm:inline-flex"
               >
-                <AppIcon name="logout" className="text-base" />
-                <span className="hidden sm:inline">Đăng xuất</span>
+                <AppIcon name={isDark ? 'sun' : 'moon'} className="text-base" />
+                <span>{isDark ? 'Sáng' : 'Tối'}</span>
               </Button>
+
+              {confirmLogout ? (
+                <div className="hidden items-center gap-1 sm:inline-flex">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive-solid"
+                    onClick={handleLogout}
+                    className="h-9 px-2.5 text-xs font-bold"
+                  >
+                    Xác nhận thoát
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setConfirmLogout(false)}
+                    className="h-9 px-2 text-xs font-bold"
+                  >
+                    Hủy
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setConfirmLogout(true)}
+                  title="Đổi tài khoản / Đăng xuất"
+                  className="hidden h-9 px-2.5 text-xs font-bold sm:inline-flex"
+                >
+                  <AppIcon name="logout" className="text-base" />
+                  <span>Đăng xuất</span>
+                </Button>
+              )}
             </div>
           </div>
 
           {/* Desktop Navigation Bar with Sliding Spring Pill */}
-          <div className="mx-auto hidden max-w-7xl border-t border-border px-4 lg:flex lg:gap-2 lg:py-2">
+          <nav
+            aria-label="Điều hướng chính"
+            className="mx-auto hidden max-w-7xl items-center justify-between border-t border-border px-4 lg:flex lg:py-2"
+          >
+            <div className="flex items-center gap-2">
               {(
                 [
                   ['ledger', vi.tabs.ledger, 'menu_book', 0],
@@ -432,6 +491,7 @@ export function App() {
                   <button
                     key={key}
                     type="button"
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => setActiveTab(key as ActiveTab)}
                     className={`relative inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl px-4 text-sm font-bold transition-colors ${
                       isActive
@@ -443,7 +503,7 @@ export function App() {
                       <motion.span
                         layoutId="desktop-nav-active"
                         transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="absolute inset-0 rounded-xl bg-[#2E2396] shadow-sm shadow-[#2E2396]/25 dark:bg-indigo-600"
+                        className="absolute inset-0 rounded-xl bg-primary shadow-sm shadow-[#2E2396]/25"
                       />
                     )}
                     <span className="relative z-10 inline-flex items-center gap-2">
@@ -452,7 +512,7 @@ export function App() {
                       {badge > 0 && (
                         <Badge
                           variant="destructive"
-                          className="ml-0.5 bg-[#B91C1C] text-white dark:bg-red-600 dark:text-white"
+                          className="ml-0.5 bg-destructive text-white"
                         >
                           {badge}
                         </Badge>
@@ -462,18 +522,34 @@ export function App() {
                 );
               })}
             </div>
+
+            {(activeTab === 'review' || activeTab === 'report') && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setActiveTab('ledger')}
+                className="font-bold text-brand-ink"
+              >
+                <AppIcon name="add_a_photo" className="text-base" />
+                Thêm chứng từ mới
+              </Button>
+            )}
+          </nav>
         </header>
 
         <AnimatePresence>
           {statusBanner && (
             <motion.div
+              role="status"
+              aria-live="polite"
               initial={{ opacity: 0, y: -12, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.98 }}
               transition={{ type: 'spring', stiffness: 400, damping: 30 }}
               className="mx-auto mt-3 w-full max-w-7xl px-3 sm:px-4"
             >
-              <div className="flex items-center gap-2 rounded-xl border border-[#0B6E54]/30 bg-emerald-50/95 px-3.5 py-2.5 text-xs font-bold text-[#0B6E54] shadow-xs backdrop-blur dark:border-emerald-500/35 dark:bg-emerald-950/75 dark:text-emerald-300">
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-ink/30 bg-emerald-50/95 px-3.5 py-2.5 text-xs font-bold text-emerald-ink shadow-xs backdrop-blur dark:bg-emerald-950/75">
                 <AppIcon name="check_circle" className="text-base" />
                 <span>{statusBanner}</span>
               </div>
@@ -481,12 +557,16 @@ export function App() {
           )}
         </AnimatePresence>
 
-        {/* Main Content */}
+        {/* Main Content: 2-column live capture + ledger on Sổ kế toán; full 12-column on Review & Report */}
         <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-4 sm:py-5">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div
-              className={`min-w-0 lg:col-span-5 ${
-                activeTab === 'add' ? 'block' : 'hidden lg:block'
+              className={`min-w-0 ${
+                activeTab === 'add'
+                  ? 'block lg:col-span-5'
+                  : activeTab === 'ledger'
+                    ? 'hidden lg:col-span-5 lg:block'
+                    : 'hidden'
               }`}
             >
               <AddPage
@@ -499,8 +579,12 @@ export function App() {
             </div>
 
             <div
-              className={`min-w-0 lg:col-span-7 ${
-                activeTab === 'add' ? 'hidden lg:block' : 'block'
+              className={`min-w-0 ${
+                activeTab === 'add'
+                  ? 'hidden lg:col-span-7 lg:block'
+                  : activeTab === 'ledger'
+                    ? 'block lg:col-span-7'
+                    : 'block lg:col-span-12'
               }`}
             >
               <AnimatePresence mode="wait">
@@ -509,12 +593,13 @@ export function App() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 >
                   {(activeTab === 'ledger' || activeTab === 'add') && (
                     <LedgerPage
                       transactions={transactions}
                       activeMonth={activeMonth}
+                      onMonthChange={setActiveMonth}
                       onRefresh={loadData}
                       onSelectReviewItem={() => setActiveTab('review')}
                     />
@@ -549,43 +634,127 @@ export function App() {
             [
               ['add', 'Thêm mới', 'add_a_photo', 0],
               ['ledger', 'Sổ kế toán', 'menu_book', 0],
-              ['review', 'Cần hỏi lại', 'fact_check', pendingCount],
+              ['review', 'Cần hỏi', 'fact_check', pendingCount],
               ['report', 'Báo cáo', 'monitoring', 0],
             ] as const
-          ).map(([key, label, icon, badge]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setActiveTab(key as ActiveTab)}
-              className={`relative flex min-w-0 cursor-pointer flex-col items-center justify-center overflow-hidden px-1 py-2.5 text-xs font-bold transition ${
-                activeTab === key
-                  ? 'bg-[#E8ECF6]/60 text-[#2E2396] dark:bg-indigo-950/60 dark:text-indigo-300'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <AppIcon name={icon} className="text-xl" />
-              <span className="mt-1 max-w-full truncate text-xs">{label}</span>
-              {activeTab === key && (
-                <motion.span
-                  layoutId="mobile-nav-indicator"
-                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                  className="absolute top-0 right-3 left-3 h-[3px] rounded-b-full bg-[#2E2396] dark:bg-indigo-400"
-                />
-              )}
-              {badge > 0 && (
-                <span className="absolute top-1.5 right-3 rounded-full bg-[#B91C1C] px-1.5 py-0.5 text-xs font-extrabold text-white">
-                  {badge}
-                </span>
-              )}
-            </button>
-          ))}
+          ).map(([key, label, icon, badge]) => {
+            const isMobileActive = activeTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-current={isMobileActive ? 'page' : undefined}
+                onClick={() => setActiveTab(key as ActiveTab)}
+                className={`relative flex min-h-12 min-w-0 cursor-pointer flex-col items-center justify-center overflow-hidden px-1 py-2 text-xs font-bold transition ${
+                  isMobileActive
+                    ? 'bg-accent/70 text-brand-ink'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <AppIcon name={icon} className="text-xl" />
+                <span className="mt-0.5 max-w-full truncate text-[11px] leading-tight">{label}</span>
+                {isMobileActive && (
+                  <motion.span
+                    layoutId="mobile-nav-indicator"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute top-0 right-3 left-3 h-[3px] rounded-b-full bg-primary"
+                  />
+                )}
+                {badge > 0 && (
+                  <span className="absolute top-1 right-1.5 min-w-4 rounded-full bg-destructive px-1 py-0 text-center text-[10px] leading-4 font-extrabold text-white">
+                    {badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
+
+        {/* Mobile Quick Options Sheet */}
+        <Dialog open={showMobileMenu} onOpenChange={setShowMobileMenu}>
+          <DialogContent className="p-5 sm:max-w-sm">
+            <DialogHeader className="border-b border-border pb-3">
+              <DialogTitle className="text-base font-bold text-foreground">
+                Cài đặt &amp; Tài khoản
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                {hh?.name || 'Hộ kinh doanh cá thể'}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full justify-start gap-2.5 text-sm font-semibold"
+                onClick={() => {
+                  setShowMobileMenu(false);
+                  setShowProfileModal(true);
+                }}
+              >
+                <AppIcon name="tune" className="text-lg text-brand-ink" />
+                Hồ sơ HKD, Telegram &amp; Sao lưu JSON
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full justify-start gap-2.5 text-sm font-semibold"
+                onClick={() => {
+                  setShowMobileMenu(false);
+                  setShowMobileModal(true);
+                }}
+              >
+                <AppIcon name="smartphone" className="text-lg text-brand-ink" />
+                Mở trên Điện thoại khác (Mã QR)
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                aria-pressed={isDark}
+                className="h-11 w-full justify-start gap-2.5 text-sm font-semibold"
+                onClick={toggleTheme}
+              >
+                <AppIcon name={isDark ? 'sun' : 'moon'} className="text-lg text-brand-ink" />
+                {isDark ? 'Đang bật chế độ Tối (Đổi sang Sáng)' : 'Đang bật chế độ Sáng (Đổi sang Tối)'}
+              </Button>
+              {confirmLogout ? (
+                <div className="flex gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="destructive-solid"
+                    className="h-11 flex-1 font-bold"
+                    onClick={handleLogout}
+                  >
+                    Xác nhận đăng xuất
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11 px-4 font-semibold"
+                    onClick={() => setConfirmLogout(false)}
+                  >
+                    Hủy
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className="mt-2 h-11 w-full justify-start gap-2.5 font-bold"
+                  onClick={() => setConfirmLogout(true)}
+                >
+                  <AppIcon name="logout" className="text-lg" />
+                  Đăng xuất khỏi tài khoản
+                </Button>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
     </TooltipProvider>
   );
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       {content}
 
       {/* Mobile Connect & QR Code Modal */}
@@ -625,6 +794,6 @@ export function App() {
           />
         </Suspense>
       )}
-    </>
+    </MotionConfig>
   );
 }

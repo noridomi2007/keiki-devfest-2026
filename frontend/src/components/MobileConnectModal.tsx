@@ -68,7 +68,7 @@ export function MobileConnectModal({
       <DialogContent className="max-h-[90vh] overflow-y-auto p-0 sm:max-w-lg">
         <DialogHeader className="border-b border-border bg-muted/60 px-5 py-4">
           <div className="flex items-center gap-2.5 pr-6">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#2E2396]/10 text-[#2E2396] dark:bg-indigo-500/20 dark:text-indigo-300">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-brand-ink">
               <AppIcon name="smartphone" className="text-xl" />
             </span>
             <div className="min-w-0">
@@ -117,7 +117,7 @@ export function MobileConnectModal({
             </div>
 
             <div className="min-w-0 flex-1 space-y-2.5">
-              <div className="rounded-lg border border-border bg-card px-3 py-2 font-mono text-xs font-semibold text-[#2E2396] break-all dark:text-indigo-300">
+              <div className="rounded-lg border border-border bg-card px-3 py-2 font-mono text-xs font-semibold text-brand-ink break-all">
                 {activeUrl}
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -135,15 +135,15 @@ export function MobileConnectModal({
 
           {isLoopbackUrl && (
             <div className="rounded-xl border border-amber-300/60 bg-amber-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/45 dark:text-amber-200">
-              <strong>Lưu ý địa chỉ nội bộ:</strong> Đường dẫn <code>localhost</code> chỉ mở được trên chính
-              máy tính này. Khi triển khai tên miền công khai hoặc mạng Wi-Fi chung, mã QR sẽ mở trực tiếp trên điện thoại.
+              Đường dẫn <code>localhost</code> chỉ mở được trên chính máy tính này. Khi chạy qua
+              mạng Wi-Fi chung hoặc tên miền công khai, anh/chị có thể quét mã QR ngay bằng điện thoại.
             </div>
           )}
 
           {isPlainHttpLan && (
             <div className="rounded-xl border border-sky-300/60 bg-sky-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-sky-900 dark:border-sky-500/35 dark:bg-sky-950/45 dark:text-sky-200">
-              <strong>Lưu ý khi dùng qua Wi-Fi nội bộ (HTTP):</strong> Điện thoại chụp/chọn ảnh hóa đơn và
-              gõ câu nói bình thường; riêng ghi âm Micro trực tiếp trên trình duyệt đòi hỏi kết nối HTTPS.
+              Khi mở qua Wi-Fi nội bộ (HTTP), điện thoại vẫn chụp ảnh hóa đơn và gõ câu nói bình
+              thường. Riêng tính năng ghi âm Micro trực tiếp trên trình duyệt cần kết nối HTTPS.
             </div>
           )}
         </div>

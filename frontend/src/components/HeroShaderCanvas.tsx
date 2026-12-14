@@ -117,7 +117,7 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
       antialias: false,
       depth: false,
       stencil: false,
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
       powerPreference: 'low-power',
     });
     if (!gl) {
@@ -172,10 +172,12 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
     let rafId = 0;
     let elapsed = 0;
     let lastStamp = performance.now();
+    let cachedRect = container.getBoundingClientRect();
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const rect = container.getBoundingClientRect();
+      cachedRect = rect;
       const width = Math.max(1, Math.floor(rect.width * dpr));
       const height = Math.max(1, Math.floor(rect.height * dpr));
       if (canvas.width !== width || canvas.height !== height) {
@@ -189,7 +191,7 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
       const dt = Math.min(0.05, Math.max(0, (now - lastStamp) / 1000));
       lastStamp = now;
 
-      if (!pausedRef.current && inViewport) {
+      if (!pausedRef.current && inViewport && !document.hidden) {
         elapsed += dt;
         smoothMouseX += (targetMouseX - smoothMouseX) * 0.06;
         smoothMouseY += (targetMouseY - smoothMouseY) * 0.06;
@@ -201,16 +203,16 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
       gl.uniform1f(uDark, isDarkRef.current);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-      if (!pausedRef.current && inViewport) {
+      if (!pausedRef.current && inViewport && !document.hidden) {
         rafId = window.requestAnimationFrame(drawFrame);
       }
     };
 
     const onPointerMove = (ev: PointerEvent) => {
-      const rect = container.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      targetMouseX = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-      targetMouseY = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+      if (pausedRef.current || !inViewport || document.hidden) return;
+      if (cachedRect.width <= 0 || cachedRect.height <= 0) return;
+      targetMouseX = Math.max(0, Math.min(1, (ev.clientX - cachedRect.left) / cachedRect.width));
+      targetMouseY = Math.max(0, Math.min(1, (ev.clientY - cachedRect.top) / cachedRect.height));
     };
 
     const observer = new IntersectionObserver(
@@ -253,6 +255,10 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
       }
     };
 
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null;
+    resizeObserver?.observe(container);
+
     observer.observe(container);
     window.addEventListener('resize', resize);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
@@ -263,6 +269,7 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
       drawOnceRef.current = null;
       window.cancelAnimationFrame(rafId);
       observer.disconnect();
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('visibilitychange', onVisibility);
@@ -291,11 +298,12 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
       <button
         type="button"
         onClick={() => setPaused((p) => !p)}
+        aria-pressed={paused}
         aria-label={paused ? 'Chạy chuyển động nền Hero' : 'Tạm dừng chuyển động nền Hero'}
         title={paused ? 'Chạy chuyển động nền' : 'Tạm dừng chuyển động nền'}
-        className="pointer-events-auto absolute top-3 right-4 z-20 hidden items-center gap-1.5 rounded-full border border-border bg-card/90 px-3 py-1.5 text-xs font-semibold text-muted-foreground shadow-xs transition hover:border-[#2E2396]/40 hover:text-foreground sm:inline-flex"
+        className="pointer-events-auto absolute top-2.5 right-3 z-20 inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-card/90 px-2.5 py-1 text-xs font-semibold text-muted-foreground shadow-xs transition hover:border-brand-ink/40 hover:text-foreground sm:top-3 sm:right-4 sm:px-3"
       >
-        <AppIcon name={paused ? 'play_arrow' : 'pause'} className="text-xs text-[#2E2396] dark:text-indigo-400" />
+        <AppIcon name={paused ? 'play_arrow' : 'pause'} className="text-xs text-brand-ink" />
         <span>{paused ? 'Chạy nền' : 'Dừng nền'}</span>
       </button>
     </div>

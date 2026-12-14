@@ -12,6 +12,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { AppIcon } from '@/components/AppIcon';
 import { api } from '../api/endpoints';
+import { formatToolName } from '../i18n/vi';
 import type { AgentChatToolCall } from '../types/contract';
 import { getLocalMonthIso } from '../utils/money';
 
@@ -94,12 +95,17 @@ export function AgentCopilotModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[88vh] flex-col p-5 sm:max-w-2xl">
         <DialogHeader className="border-b border-border pb-3">
-          <DialogTitle className="flex items-center gap-2 text-lg font-bold text-foreground">
-            <AppIcon name="psychology" className="text-xl text-[#2E2396] dark:text-indigo-400" />
-            Trợ lý kế toán Keiki AI
-          </DialogTitle>
+          <div className="flex flex-wrap items-center gap-2 pr-6">
+            <DialogTitle className="flex items-center gap-2 text-lg font-bold text-foreground">
+              <AppIcon name="psychology" className="text-xl text-brand-ink" />
+              Trợ lý kế toán Keiki AI
+            </DialogTitle>
+            <Badge variant="outline" className="font-mono text-xs font-bold text-brand-ink">
+              Kỳ {month}
+            </Badge>
+          </div>
           <DialogDescription className="text-xs text-muted-foreground">
-            Tra cứu nhanh sổ thu chi, tính thuế ước tính theo Thông tư 152 và hỗ trợ gộp chứng từ trùng có lưu vết kiểm toán.
+            Tra cứu nhanh sổ thu chi kỳ {month}, ước tính thuế theo Thông tư 152 và gộp chứng từ trùng có lưu nhật ký.
           </DialogDescription>
         </DialogHeader>
 
@@ -111,7 +117,7 @@ export function AgentCopilotModal({
               type="button"
               disabled={busy}
               onClick={() => sendPrompt(q)}
-              className="cursor-pointer rounded-full bg-muted px-3 py-1.5 text-left text-xs font-medium text-[#2E2396] transition hover:bg-accent disabled:opacity-50 dark:text-indigo-300"
+              className="min-h-8 cursor-pointer rounded-full bg-muted px-3 py-1.5 text-left text-xs font-medium text-brand-ink transition hover:bg-accent disabled:opacity-50"
             >
               {q}
             </button>
@@ -119,7 +125,10 @@ export function AgentCopilotModal({
         </div>
 
         {/* Conversation history */}
-        <div className="min-h-[220px] flex-1 space-y-3 overflow-y-auto rounded-xl border border-border/60 bg-background p-3.5">
+        <div
+          aria-live="polite"
+          className="min-h-[220px] flex-1 space-y-3 overflow-y-auto rounded-xl border border-border/60 bg-background p-3.5"
+        >
           {turns.map((turn, idx) => (
             <div
               key={idx}
@@ -128,7 +137,7 @@ export function AgentCopilotModal({
               <div
                 className={`max-w-[92%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed ${
                   turn.role === 'user'
-                    ? 'bg-[#2E2396] text-white dark:bg-indigo-600'
+                    ? 'bg-primary text-primary-foreground'
                     : 'bg-card text-foreground shadow-xs'
                 }`}
               >
@@ -137,22 +146,22 @@ export function AgentCopilotModal({
                 {turn.toolCalls && turn.toolCalls.length > 0 && (
                   <div className="mt-2.5 space-y-1.5 border-t border-border/70 pt-2">
                     <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-muted-foreground">
-                      <AppIcon name="terminal" className="text-xs text-[#0B6E54] dark:text-emerald-400" />
+                      <AppIcon name="terminal" className="text-xs text-emerald-ink" />
                       <span>Dữ liệu sổ sách đã đối chiếu:</span>
                       {turn.dataUpdated && (
                         <Badge variant="emerald" className="text-xs font-bold">
-                          Đã cập nhật Sổ cái
+                          Đã cập nhật Sổ kế toán
                         </Badge>
                       )}
                     </div>
                     {turn.toolCalls.map((tc, tIdx) => (
                       <div
                         key={`${tc.tool_name}-${tIdx}`}
-                        className="rounded-lg bg-muted/70 px-2.5 py-1.5 font-mono text-xs text-foreground"
+                        className="rounded-lg bg-muted/70 px-2.5 py-1.5 text-xs text-foreground"
                       >
-                        <span className="font-bold text-[#2E2396] dark:text-indigo-300">{tc.tool_name}</span>
+                        <span className="font-bold text-brand-ink">{formatToolName(tc.tool_name)}</span>
                         <span className="mx-1.5 text-muted-foreground">→</span>
-                        <span className="font-sans text-muted-foreground">{tc.result_summary}</span>
+                        <span className="text-muted-foreground">{tc.result_summary}</span>
                       </div>
                     ))}
                   </div>
@@ -166,7 +175,7 @@ export function AgentCopilotModal({
                         type="button"
                         disabled={busy}
                         onClick={() => sendPrompt(f)}
-                        className="cursor-pointer rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-[#2E2396] hover:opacity-90 dark:text-indigo-200"
+                        className="min-h-8 cursor-pointer rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-brand-ink hover:opacity-90"
                       >
                         {f}
                       </button>
@@ -178,15 +187,15 @@ export function AgentCopilotModal({
           ))}
 
           {busy && (
-            <div className="inline-flex items-center gap-2 rounded-xl bg-card px-3.5 py-2 text-xs font-semibold text-[#2E2396] shadow-xs dark:text-indigo-300">
+            <div className="inline-flex items-center gap-2 rounded-xl bg-card px-3.5 py-2 text-xs font-semibold text-brand-ink shadow-xs">
               <AppIcon name="pending" className="text-sm" />
-              Keiki Agent đang gọi công cụ kiểm tra sổ sách...
+              Keiki AI đang đối chiếu dữ liệu sổ kế toán...
             </div>
           )}
         </div>
 
         {error && (
-          <div className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-medium text-[#B91C1C] dark:bg-red-950/50 dark:text-red-300">
+          <div role="alert" className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-medium text-crimson-ink dark:bg-red-950/50">
             {error}
           </div>
         )}
@@ -194,6 +203,7 @@ export function AgentCopilotModal({
         <form onSubmit={handleSubmit} className="flex gap-2">
           <Input
             type="text"
+            aria-label="Nhập câu hỏi cho trợ lý kế toán Keiki AI"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Nhập câu hỏi về doanh thu, chi phí, thuế hoặc chứng từ..."

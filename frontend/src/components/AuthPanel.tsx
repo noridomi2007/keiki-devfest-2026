@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -58,6 +58,18 @@ export function AuthPanel({
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const [googleClientId, setGoogleClientId] = useState(DEFAULT_GOOGLE_CLIENT_ID);
+  const uid = useId();
+  const otpPhoneId = `${uid}-otp-phone`;
+  const confirmPhoneId = `${uid}-confirm-phone`;
+  const confirmOtpId = `${uid}-confirm-otp`;
+  const resetPwdId = `${uid}-reset-pwd`;
+  const resetPwdConfirmId = `${uid}-reset-pwd-confirm`;
+  const authPhoneId = `${uid}-auth-phone`;
+  const authPwdId = `${uid}-auth-pwd`;
+  const ownerId = `${uid}-owner`;
+  const shopId = `${uid}-shop`;
+  const taxCodeId = `${uid}-tax-code`;
+  const addressId = `${uid}-address`;
 
   useEffect(() => {
     setAuthMode(initialMode);
@@ -387,14 +399,20 @@ export function AuthPanel({
       </div>
 
       {errorMsg && (
-        <div className="mt-3.5 flex items-start gap-2 rounded-xl border border-[#B91C1C]/35 bg-red-50 p-3 text-xs font-medium text-[#B91C1C] dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300">
+        <div
+          role="alert"
+          className="mt-3.5 flex items-start gap-2 rounded-xl border border-crimson-ink/35 bg-red-50 p-3 text-xs font-medium text-crimson-ink dark:border-red-500/35 dark:bg-red-950/50"
+        >
           <AppIcon name="warning" className="shrink-0 text-base" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {infoMsg && (
-        <div className="mt-3.5 flex items-start gap-2 rounded-xl border border-[#0B6E54]/35 bg-emerald-50 p-3 text-xs font-medium text-[#0B6E54] dark:border-emerald-500/35 dark:bg-emerald-950/50 dark:text-emerald-300">
+        <div
+          role="status"
+          className="mt-3.5 flex items-start gap-2 rounded-xl border border-emerald-ink/35 bg-emerald-50 p-3 text-xs font-medium text-emerald-ink dark:border-emerald-500/35 dark:bg-emerald-950/50"
+        >
           <AppIcon name="check_circle" className="shrink-0 text-base" />
           <span>{infoMsg}</span>
         </div>
@@ -413,19 +431,21 @@ export function AuthPanel({
           {forgotStep === 'request' ? (
             <form onSubmit={handleRequestOtp} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold text-foreground">
+                <label htmlFor={otpPhoneId} className="block text-xs font-bold text-foreground">
                   Số điện thoại đã đăng ký
                 </label>
                 <Input
+                  id={otpPhoneId}
                   type="tel"
+                  autoComplete="tel"
                   required
-                  placeholder="Nhập số điện thoại của bạn"
+                  placeholder="Nhập số điện thoại của anh/chị"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   className="mt-1 font-semibold"
                 />
-                <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-                  Keiki sẽ gửi mã xác thực OTP gồm 6 chữ số (hiệu lực 5 phút) để bạn đặt lại mật khẩu mới.
+                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                  Keiki sẽ gửi mã xác thực OTP gồm 6 chữ số (hiệu lực 5 phút) để anh/chị đặt lại mật khẩu mới.
                 </p>
               </div>
               <Button
@@ -441,9 +461,13 @@ export function AuthPanel({
             <form onSubmit={handleConfirmPasswordReset} className="space-y-3.5">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-bold text-foreground">Số điện thoại</label>
+                  <label htmlFor={confirmPhoneId} className="block text-xs font-bold text-foreground">
+                    Số điện thoại
+                  </label>
                   <Input
+                    id={confirmPhoneId}
                     type="tel"
+                    autoComplete="tel"
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
@@ -451,10 +475,14 @@ export function AuthPanel({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-foreground">Mã OTP (6 chữ số)</label>
+                  <label htmlFor={confirmOtpId} className="block text-xs font-bold text-foreground">
+                    Mã OTP (6 chữ số)
+                  </label>
                   <Input
+                    id={confirmOtpId}
                     type="text"
                     inputMode="numeric"
+                    autoComplete="one-time-code"
                     required
                     maxLength={6}
                     placeholder="Nhập 6 số OTP"
@@ -466,11 +494,13 @@ export function AuthPanel({
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-bold text-foreground">
+                  <label htmlFor={resetPwdId} className="block text-xs font-bold text-foreground">
                     Mật khẩu mới (tối thiểu 8 ký tự)
                   </label>
                   <Input
+                    id={resetPwdId}
                     type="password"
+                    autoComplete="new-password"
                     required
                     minLength={8}
                     placeholder="Nhập mật khẩu mới"
@@ -480,11 +510,13 @@ export function AuthPanel({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-foreground">
+                  <label htmlFor={resetPwdConfirmId} className="block text-xs font-bold text-foreground">
                     Nhập lại mật khẩu mới
                   </label>
                   <Input
+                    id={resetPwdConfirmId}
                     type="password"
+                    autoComplete="new-password"
                     required
                     minLength={8}
                     placeholder="Xác nhận mật khẩu mới"
@@ -502,7 +534,7 @@ export function AuthPanel({
                     setForgotStep('request');
                     setErrorMsg(null);
                   }}
-                  className="cursor-pointer text-xs font-bold text-[#2E2396] hover:underline dark:text-indigo-300"
+                  className="min-h-8 cursor-pointer text-xs font-bold text-brand-ink hover:underline"
                 >
                   Gửi lại mã OTP khác
                 </button>
@@ -525,7 +557,7 @@ export function AuthPanel({
                 setErrorMsg(null);
                 setInfoMsg(null);
               }}
-              className="cursor-pointer text-xs font-semibold text-muted-foreground hover:text-foreground hover:underline"
+              className="min-h-9 cursor-pointer px-3 text-xs font-semibold text-muted-foreground hover:text-foreground hover:underline"
             >
               ← Quay lại đăng nhập
             </button>
@@ -545,13 +577,13 @@ export function AuthPanel({
             <TabsList className="grid h-10 w-full grid-cols-2 rounded-xl bg-muted p-1">
               <TabsTrigger
                 value="login"
-                className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-card data-active:text-[#2E2396] dark:data-active:text-indigo-300"
+                className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-card data-active:text-brand-ink"
               >
                 Đăng nhập
               </TabsTrigger>
               <TabsTrigger
                 value="register"
-                className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-card data-active:text-[#2E2396] dark:data-active:text-indigo-300"
+                className="cursor-pointer rounded-lg text-xs font-bold data-active:bg-card data-active:text-brand-ink"
               >
                 Đăng ký HKD mới
               </TabsTrigger>
@@ -561,9 +593,13 @@ export function AuthPanel({
           <form onSubmit={handleFormSubmit} className="space-y-3.5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-bold text-foreground">Số điện thoại</label>
+                <label htmlFor={authPhoneId} className="block text-xs font-bold text-foreground">
+                  Số điện thoại
+                </label>
                 <Input
+                  id={authPhoneId}
                   type="tel"
+                  autoComplete="tel"
                   required
                   placeholder="Nhập số điện thoại"
                   value={phone}
@@ -573,7 +609,7 @@ export function AuthPanel({
               </div>
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <label className="block text-xs font-bold text-foreground">
+                  <label htmlFor={authPwdId} className="block text-xs font-bold text-foreground">
                     {authMode === 'register' ? 'Mật khẩu mới (tối thiểu 8 ký tự)' : 'Mật khẩu'}
                   </label>
                   {authMode === 'login' && (
@@ -584,14 +620,16 @@ export function AuthPanel({
                         setErrorMsg(null);
                         setInfoMsg(null);
                       }}
-                      className="cursor-pointer text-[11px] font-bold text-[#2E2396] hover:underline dark:text-indigo-300"
+                      className="min-h-7 cursor-pointer px-1 text-xs font-bold text-brand-ink hover:underline"
                     >
                       Quên mật khẩu?
                     </button>
                   )}
                 </div>
                 <Input
+                  id={authPwdId}
                   type="password"
+                  autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
                   required
                   minLength={authMode === 'register' ? 8 : undefined}
                   placeholder="Tối thiểu 8 ký tự"
@@ -606,11 +644,13 @@ export function AuthPanel({
               <>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-bold text-foreground">
+                    <label htmlFor={ownerId} className="block text-xs font-bold text-foreground">
                       Người đại diện / Chủ hộ
                     </label>
                     <Input
+                      id={ownerId}
                       type="text"
+                      autoComplete="name"
                       required
                       placeholder="Nhập họ và tên chủ hộ"
                       value={ownerName}
@@ -619,11 +659,13 @@ export function AuthPanel({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-foreground">
+                    <label htmlFor={shopId} className="block text-xs font-bold text-foreground">
                       Tên Doanh nghiệp / Hộ KD
                     </label>
                     <Input
+                      id={shopId}
                       type="text"
+                      autoComplete="organization"
                       required
                       placeholder="Nhập tên cửa hàng / hộ kinh doanh"
                       value={shopName}
@@ -635,10 +677,11 @@ export function AuthPanel({
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-bold text-foreground">
+                    <label htmlFor={taxCodeId} className="block text-xs font-bold text-foreground">
                       Mã số thuế DN / HKD
                     </label>
                     <Input
+                      id={taxCodeId}
                       type="text"
                       placeholder="Mã số thuế (không bắt buộc)"
                       value={taxCode}
@@ -647,11 +690,13 @@ export function AuthPanel({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-foreground">
+                    <label htmlFor={addressId} className="block text-xs font-bold text-foreground">
                       Địa chỉ trụ sở / cửa hàng
                     </label>
                     <Input
+                      id={addressId}
                       type="text"
+                      autoComplete="street-address"
                       placeholder="Nhập địa chỉ kinh doanh"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
@@ -685,39 +730,35 @@ export function AuthPanel({
           <div className="notebook-ledger flex flex-col justify-between border-b border-border p-5 pl-6 sm:p-8 lg:col-span-6 lg:border-r lg:border-b-0">
             <div className="sm:pl-10">
               <h1 className="font-heading text-2xl font-extrabold leading-tight tracking-tight text-foreground sm:text-3xl">
-                Sổ kế toán tự nhiên dành cho Hộ kinh doanh và SME Việt Nam
+                Sổ kế toán tự nhiên cho Hộ kinh doanh và SME Việt Nam
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                 Chụp hóa đơn giấy, dán biên lai VietQR hoặc đọc giao dịch bằng giọng nói. Keiki
-                bóc tách chi tiết, đối chiếu chéo chống trùng lặp và tự động lên sổ thu chi – tồn kho rõ ràng.
+                tách từng dòng hàng, đối chiếu chống trùng lặp và lên sổ thu chi rõ ràng.
               </p>
 
               <div className="mt-6 space-y-2.5 rounded-xl border border-border/60 bg-card/95 p-4">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#2E2396] dark:text-indigo-300">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-brand-ink">
                   <AppIcon name="lock" className="text-base" />
-                  Chuẩn bảo mật sổ sách hộ kinh doanh
+                  Bảo mật dữ liệu theo từng hộ kinh doanh
                 </div>
                 <ul className="space-y-2 text-xs leading-relaxed text-muted-foreground">
                   <li className="flex items-start gap-2">
-                    <AppIcon name="check" className="mt-0.5 text-sm text-[#0B6E54] dark:text-emerald-400" />
+                    <AppIcon name="check" className="mt-0.5 text-sm text-emerald-ink" />
                     <span>
-                      <strong className="text-foreground">Cô lập dữ liệu từng hộ:</strong> Chứng từ
-                      và sổ sách tách biệt hoàn toàn theo mã hộ / tài khoản đăng nhập.
+                      Chứng từ và sổ kế toán của mỗi cửa hàng được lưu tách biệt hoàn toàn theo tài khoản đăng nhập.
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <AppIcon name="check" className="mt-0.5 text-sm text-[#0B6E54] dark:text-emerald-400" />
+                    <AppIcon name="check" className="mt-0.5 text-sm text-emerald-ink" />
                     <span>
-                      <strong className="text-foreground">Xác thực chặt chẽ:</strong> Google OAuth
-                      2.0 đã xác minh email hoặc SĐT + mật khẩu băm <code>scrypt</code> + Cookie{' '}
-                      <code>HttpOnly</code>.
+                      Xác thực qua tài khoản Google đã xác minh hoặc số điện thoại với mật khẩu mã hóa an toàn.
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <AppIcon name="check" className="mt-0.5 text-sm text-[#0B6E54] dark:text-emerald-400" />
+                    <AppIcon name="check" className="mt-0.5 text-sm text-emerald-ink" />
                     <span>
-                      <strong className="text-foreground">Xuất Excel sạch công thức:</strong> Đầy
-                      đủ trọn bộ sổ thu chi, hàng hóa, dòng tiền và gói ZIP chứng từ phục vụ vay vốn ngân hàng.
+                      Xuất trọn bộ sổ thu chi, tồn kho và gói ảnh hóa đơn ZIP phục vụ đối soát và vay vốn ngân hàng.
                     </span>
                   </li>
                 </ul>
@@ -725,7 +766,7 @@ export function AuthPanel({
             </div>
 
             <div className="mt-6 flex items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground sm:ml-10">
-              <AppIcon name="verified_user" className="text-lg text-[#0B6E54] dark:text-emerald-400" />
+              <AppIcon name="verified_user" className="text-lg text-emerald-ink" />
               <span>
                 Vận hành trên hạ tầng <strong className="text-foreground">Google Cloud</strong> &amp;{' '}
                 <strong className="text-foreground">Gemini API</strong>.

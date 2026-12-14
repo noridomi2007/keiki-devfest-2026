@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { motion } from 'motion/react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -42,6 +42,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
   const speakingId = useSpeakingId();
   const reportSpeakId = `report:${month}`;
   const isSpeakingReport = speakingId === reportSpeakId;
+  const monthInputId = useId();
 
   const loadReport = async (targetMonth: string, isMounted = () => true) => {
     setLoading(true);
@@ -121,12 +122,12 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
   if (!report) {
     return (
       <Card className="space-y-3 p-6 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-[#B91C1C] dark:bg-red-950/50 dark:text-red-300">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-crimson-ink dark:bg-red-950/50">
           <AppIcon name="warning" className="text-2xl" />
         </div>
-        <h3 className="font-heading text-base font-bold text-foreground">
+        <h2 className="font-heading text-base font-bold text-foreground">
           Không tải được báo cáo kỳ {month}
-        </h3>
+        </h2>
         <p className="text-xs text-muted-foreground">
           {reportError || 'Vui lòng kiểm tra kết nối mạng hoặc thử tải lại.'}
         </p>
@@ -154,9 +155,9 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
           <div className="absolute top-0 right-0 left-0 h-[3px] bg-gradient-to-r from-[#0B6E54] to-emerald-400" />
           <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
             <span>Doanh thu trong kỳ</span>
-            <AppIcon name="trending_up" className="text-base text-[#0B6E54] dark:text-emerald-400" />
+            <AppIcon name="trending_up" className="text-base text-emerald-ink" />
           </div>
-          <div className="font-heading text-xl font-extrabold text-[#0B6E54] tabular-nums dark:text-emerald-400">
+          <div className="font-heading text-xl font-extrabold text-emerald-ink tabular-nums">
             <OdometerNumber value={formatVnd(report.totals.revenue_vnd)} />
           </div>
           <div className="text-xs text-muted-foreground">Mẫu S1a / S2a-HKD (Đã ghi sổ)</div>
@@ -166,9 +167,9 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
           <div className="absolute top-0 right-0 left-0 h-[3px] bg-gradient-to-r from-[#B91C1C] to-rose-400" />
           <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
             <span>Chi phí sản xuất KD</span>
-            <AppIcon name="receipt_long" className="text-base text-[#B91C1C] dark:text-red-400" />
+            <AppIcon name="receipt_long" className="text-base text-crimson-ink" />
           </div>
-          <div className="font-heading text-xl font-extrabold text-[#B91C1C] tabular-nums dark:text-red-400">
+          <div className="font-heading text-xl font-extrabold text-crimson-ink tabular-nums">
             <OdometerNumber value={formatVnd(report.totals.expense_vnd)} />
           </div>
           <div className="text-xs text-muted-foreground">Mẫu S2c &amp; S2d-HKD</div>
@@ -178,9 +179,9 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
           <div className="absolute top-0 right-0 left-0 h-[3px] bg-gradient-to-r from-[#2E2396] to-indigo-400" />
           <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
             <span>Lợi nhuận ròng tạm tính</span>
-            <AppIcon name="account_balance_wallet" className="text-base text-[#2E2396] dark:text-indigo-400" />
+            <AppIcon name="account_balance_wallet" className="text-base text-brand-ink" />
           </div>
-          <div className="font-heading text-xl font-extrabold text-[#2E2396] tabular-nums dark:text-indigo-300">
+          <div className="font-heading text-xl font-extrabold text-brand-ink tabular-nums">
             <OdometerNumber value={formatVnd(report.totals.profit_vnd)} />
           </div>
           <div className="text-xs text-muted-foreground">Doanh thu − Chi phí</div>
@@ -190,9 +191,9 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
           <div className="absolute top-0 right-0 left-0 h-[3px] bg-gradient-to-r from-amber-500 to-orange-400" />
           <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
             <span>Thuế HKD ước tính</span>
-            <AppIcon name="calculate" className="text-base text-[#92400E] dark:text-amber-300" />
+            <AppIcon name="calculate" className="text-base text-amber-ink" />
           </div>
-          <div className="font-heading text-xl font-extrabold text-[#92400E] tabular-nums dark:text-amber-300">
+          <div className="font-heading text-xl font-extrabold text-amber-ink tabular-nums">
             <OdometerNumber value={formatVnd(report.totals.estimated_tax_vnd)} />
           </div>
           <div className="text-xs text-muted-foreground">GTGT + TNCN theo nhóm ngành</div>
@@ -201,20 +202,20 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
 
       {/* Gemini AI Executive Summary */}
       {report.summary_text && (
-        <Card className="border-[#2E2396]/25 p-5 dark:border-indigo-400/25">
+        <Card className="border-brand-ink/25 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <AppIcon name="auto_awesome" className="text-2xl text-[#2E2396] dark:text-indigo-400" />
-              <h3 className="font-heading font-bold text-foreground">
+              <AppIcon name="auto_awesome" className="text-2xl text-brand-ink" />
+              <h2 className="font-heading font-bold text-foreground">
                 Nhận xét của Trợ lý AI Keiki (Google Gemini)
-              </h3>
+              </h2>
             </div>
             <Button
               type="button"
               size="sm"
               variant={isSpeakingReport ? 'destructive-solid' : 'secondary'}
               onClick={() => void toggleSpeakVietnamese(report.summary_text || '', reportSpeakId)}
-              className={isSpeakingReport ? '' : 'text-[#2E2396] dark:text-indigo-300'}
+              className={isSpeakingReport ? '' : 'text-brand-ink'}
             >
               <AppIcon name={isSpeakingReport ? 'stop_circle' : 'volume_up'} className="text-base" />
               {isSpeakingReport ? 'Dừng đọc' : 'Nghe đọc báo cáo'}
@@ -225,12 +226,12 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
       )}
 
       {/* Bank Loan Readiness & Transparent Bookkeeping Card */}
-      <Card className="border-[#0B6E54]/30 bg-emerald-50/45 p-5 dark:border-emerald-500/30 dark:bg-emerald-950/25">
+      <Card className="border-emerald-ink/30 bg-emerald-50/45 p-5 dark:border-emerald-500/30 dark:bg-emerald-950/25">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 flex-1 basis-[240px]">
-            <h3 className="font-heading text-lg font-bold text-foreground">
+            <h2 className="font-heading text-lg font-bold text-foreground">
               Độ tin cậy chứng từ đạt {report.loan_readiness.verified_ratio_pct}%
-            </h3>
+            </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
               Có <strong className="text-foreground">{report.loan_readiness.with_evidence_count}</strong> /{' '}
               {report.loan_readiness.total_recorded_count} bút toán đính kèm đầy đủ ảnh hóa đơn gốc
@@ -247,7 +248,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
                 className="h-auto max-w-full whitespace-normal py-1 text-left leading-snug"
               >
                 <AppIcon name="account_balance" className="shrink-0 text-sm" />
-                <span>Hồ sơ Sổ sách Minh bạch — Tiếp cận Vốn vay Ngân hàng</span>
+                <span>Hồ sơ Sổ sách Minh bạch. Sẵn sàng đối chiếu vay vốn Ngân hàng</span>
               </Badge>
             </div>
           </div>
@@ -277,7 +278,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
                   transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1] }}
                 />
               </svg>
-              <div className="font-heading absolute text-2xl font-extrabold text-[#0B6E54] tabular-nums dark:text-emerald-400">
+              <div className="font-heading absolute text-2xl font-extrabold text-emerald-ink tabular-nums">
                 <OdometerNumber value={`${ratioPct}%`} />
               </div>
             </div>
@@ -287,14 +288,14 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
       </Card>
 
       {/* Circular 152/2025/TT-BTC Export Section + Period Lock */}
-      <Card className="border-[#2E2396]/35 p-5 dark:border-indigo-400/30">
+      <Card className="border-brand-ink/35 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-heading inline-flex items-center gap-1.5 text-lg font-bold text-foreground">
-                <AppIcon name="download" className="text-xl text-[#2E2396] dark:text-indigo-400" />
+              <h2 className="font-heading inline-flex items-center gap-1.5 text-lg font-bold text-foreground">
+                <AppIcon name="download" className="text-xl text-brand-ink" />
                 Xuất Sổ Kế Toán &amp; Khóa kỳ sổ
-              </h3>
+              </h2>
               {report.period_lock?.locked ? (
                 <Badge variant="emerald" className="font-bold">
                   <AppIcon name="lock" className="text-xs" />
@@ -317,12 +318,15 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="text-xs font-bold text-muted-foreground">Kỳ sổ:</label>
+            <label htmlFor={monthInputId} className="text-xs font-bold text-muted-foreground">
+              Kỳ sổ:
+            </label>
             <Input
+              id={monthInputId}
               type="month"
               value={month}
               onChange={(e) => setMonth(e.target.value)}
-              className="h-9 w-auto font-mono text-sm font-bold"
+              className="h-9 w-auto font-mono font-bold"
             />
             <Button
               type="button"
@@ -339,7 +343,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
         </div>
 
         {lockError && (
-          <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C] dark:bg-red-950/50 dark:text-red-300">
+          <div role="alert" className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-crimson-ink dark:bg-red-950/50">
             {lockError}
           </div>
         )}
@@ -350,7 +354,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
           <a
             href={`/api/export?month=${encodeURIComponent(month)}&evidence=false`}
             download
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#2E2396] px-5 text-sm font-bold text-white shadow-xs transition hover:bg-[#231978] dark:bg-indigo-600 dark:hover:bg-indigo-500"
+            className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground shadow-xs transition hover:bg-[#231978] dark:hover:bg-indigo-500"
           >
             <AppIcon name="table_view" className="text-xl" />
             {vi.actions.exportExcel}
@@ -359,7 +363,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
           <a
             href={`/api/export?month=${encodeURIComponent(month)}&evidence=true`}
             download
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#0B6E54]/40 bg-emerald-50 px-5 text-sm font-bold text-[#0B6E54] transition hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/55 dark:text-emerald-300 dark:hover:bg-emerald-950/85"
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-emerald-ink/40 bg-emerald-50 px-5 text-sm font-bold text-emerald-ink transition hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/55 dark:hover:bg-emerald-950/85"
           >
             <AppIcon name="folder_zip" className="text-xl" />
             {vi.actions.exportZip}
@@ -379,10 +383,10 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-heading inline-flex items-center gap-1.5 text-base font-bold text-foreground">
-                    <AppIcon name="verified_user" className="text-lg text-[#0B6E54] dark:text-emerald-400" />
+                  <h2 className="font-heading inline-flex items-center gap-1.5 text-base font-bold text-foreground">
+                    <AppIcon name="verified_user" className="text-lg text-emerald-ink" />
                     Theo dõi Ngưỡng Doanh thu &amp; Nghĩa vụ Thuế
-                  </h3>
+                  </h2>
                   <Badge variant="secondary" className="font-mono text-xs font-bold">
                     {th.regime_code}
                   </Badge>
@@ -394,13 +398,13 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
                     {formatVnd(th.recorded_revenue_vnd)}
                   </strong>{' '}
                   • Quy đổi năm ước tính:{' '}
-                  <strong className="font-mono text-[#2E2396] tabular-nums dark:text-indigo-300">
+                  <strong className="font-mono text-brand-ink tabular-nums">
                     {formatVnd(th.annualized_revenue_vnd)}
                   </strong>
                 </p>
               </div>
 
-              <div className="text-right font-mono text-xs font-extrabold text-[#2E2396] tabular-nums dark:text-indigo-300">
+              <div className="text-right font-mono text-xs font-extrabold text-brand-ink tabular-nums">
                 Mốc 500tr · 1 tỷ · 3 tỷ
               </div>
             </div>
@@ -436,9 +440,9 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
       {/* Tax Breakdown Table by Industry Group (S2a-HKD) */}
       <Card className="min-w-0 gap-0 overflow-hidden py-0">
         <div className="border-b border-border bg-muted/60 px-4 py-3.5 sm:px-5">
-          <h3 className="font-heading font-bold text-foreground">
+          <h2 className="font-heading font-bold text-foreground">
             Bảng phân bổ Doanh thu &amp; Thuế ước tính (Mẫu S2a-HKD)
-          </h3>
+          </h2>
           <p className="mt-1 text-xs font-medium text-muted-foreground sm:hidden">
             Vuốt ngang bảng nếu cần xem đầy đủ số liệu từng cột
           </p>
@@ -472,7 +476,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
                 <TableCell className="px-2.5 py-3 text-right font-mono text-muted-foreground tabular-nums sm:px-4">
                   {row.rate_pct}%
                 </TableCell>
-                <TableCell className="px-3 py-3 text-right font-mono font-bold text-[#2E2396] tabular-nums sm:px-5 dark:text-indigo-300">
+                <TableCell className="px-3 py-3 text-right font-mono font-bold text-brand-ink tabular-nums sm:px-5">
                   {formatVnd(row.tax_vnd)}
                 </TableCell>
               </TableRow>
@@ -488,9 +492,9 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
       {/* Top Items & Price Increase Alerts */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card className="p-5">
-          <h3 className="font-heading font-bold text-foreground">
+          <h2 className="font-heading font-bold text-foreground">
             Khoản mục giao dịch lớn nhất trong kỳ
-          </h3>
+          </h2>
           <div className="space-y-3">
             {report.top_items.map((item, idx) => {
               const widthPct = Math.max(Math.round((item.total_vnd / maxTopItem) * 100), 8);
@@ -498,7 +502,7 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
                 <div key={idx}>
                   <div className="flex justify-between text-xs font-semibold">
                     <span className="text-foreground">{item.name}</span>
-                    <span className="font-mono font-bold text-[#2E2396] tabular-nums dark:text-indigo-300">
+                    <span className="font-mono font-bold text-brand-ink tabular-nums">
                       {formatVnd(item.total_vnd)}
                     </span>
                   </div>
@@ -517,25 +521,25 @@ export function ReportPage({ month: controlledMonth, onMonthChange }: ReportPage
         </Card>
 
         <Card className="p-5">
-          <h3 className="font-heading inline-flex items-center gap-1.5 font-bold text-foreground">
-            <AppIcon name="warning" className="text-lg text-[#B91C1C] dark:text-red-400" />
+          <h2 className="font-heading inline-flex items-center gap-1.5 font-bold text-foreground">
+            <AppIcon name="warning" className="text-lg text-crimson-ink" />
             Cảnh báo mặt hàng biến động giá nhập (&gt; 30%)
-          </h3>
+          </h2>
           {report.price_increases.length === 0 ? (
             <p className="text-xs text-muted-foreground">Không có mặt hàng nào tăng giá bất thường.</p>
           ) : (
             <div className="space-y-2.5">
               {report.price_increases.map((al, idx) => (
                 <div key={idx} className="rounded-xl bg-red-50/80 p-3.5 text-xs dark:border dark:border-red-500/25 dark:bg-red-950/40">
-                  <div className="font-bold text-[#B91C1C] dark:text-red-300">
-                    {al.item} — Tăng +{al.pct}%
+                  <div className="font-bold text-crimson-ink">
+                    {al.item}: Tăng {al.pct}%
                   </div>
                   <div className="mt-0.5 text-foreground">
                     Nhà cung cấp: <strong>{al.counterparty}</strong>
                   </div>
                   <div className="mt-1 font-mono text-muted-foreground tabular-nums">
                     Giá lịch sử trung vị: {formatVnd(al.old_vnd)} → Hóa đơn mới:{' '}
-                    <strong className="text-[#B91C1C] dark:text-red-300">{formatVnd(al.new_vnd)}</strong>
+                    <strong className="text-crimson-ink">{formatVnd(al.new_vnd)}</strong>
                   </div>
                 </div>
               ))}

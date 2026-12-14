@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -31,6 +31,7 @@ export function AddPage({
   const [voiceBoxOpen, setVoiceBoxOpen] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [spokenText, setSpokenText] = useState('');
+  const voiceTranscriptId = useId();
 
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const receiptGalleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -113,16 +114,16 @@ export function AddPage({
           }
         }
         setInfoMsg(
-          'Không thấy ảnh trong Clipboard. Keiki đã mở thư viện ảnh để cô/chú chọn ảnh VietQR trực tiếp.',
+          'Không thấy ảnh trong Clipboard. Keiki đã mở thư viện ảnh để anh/chị chọn ảnh VietQR trực tiếp.',
         );
       } catch {
         setInfoMsg(
-          'Trình duyệt (đặc biệt Safari iOS) có thể chặn đọc Clipboard tự động — cô/chú chọn trực tiếp ảnh chuyển khoản VietQR vừa chụp từ Album nhé.',
+          'Trình duyệt trên máy hoặc iOS có thể chặn đọc Clipboard tự động. Anh/chị chọn trực tiếp ảnh chuyển khoản VietQR vừa chụp từ Album nhé.',
         );
       }
     } else {
       setInfoMsg(
-        'Trình duyệt chưa hỗ trợ dán ảnh trực tiếp — Keiki đã mở sẵn hộp chọn ảnh VietQR từ Album.',
+        'Trình duyệt chưa hỗ trợ dán ảnh trực tiếp. Keiki đã mở sẵn hộp chọn ảnh VietQR từ Album.',
       );
     }
     transferInputRef.current?.click();
@@ -139,7 +140,7 @@ export function AddPage({
     if (typeof window !== 'undefined' && !window.isSecureContext) {
       setVoiceBoxOpen(true);
       setErrorMsg(
-        'Trình duyệt chỉ cho phép bật Micro trực tiếp trên kết nối HTTPS hoặc localhost. Cô/chú có thể gõ câu nói bên dưới hoặc chọn nút "Tải file âm thanh ĐT".'
+        'Trình duyệt chỉ cho phép bật Micro trực tiếp trên kết nối HTTPS hoặc localhost. Anh/chị có thể gõ câu nói bên dưới hoặc tải file âm thanh từ điện thoại.'
       );
       return;
     }
@@ -147,7 +148,7 @@ export function AddPage({
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setVoiceBoxOpen(true);
       setErrorMsg(
-        'Trình duyệt này chưa hỗ trợ ghi âm Micro trực tiếp. Cô/chú có thể gõ câu nói bên dưới hoặc tải file âm thanh từ điện thoại.'
+        'Trình duyệt này chưa hỗ trợ ghi âm Micro trực tiếp. Anh/chị có thể gõ câu nói bên dưới hoặc tải file âm thanh từ điện thoại.'
       );
       return;
     }
@@ -190,7 +191,7 @@ export function AddPage({
         );
       } else {
         setErrorMsg(
-          'Không mở được Micro trên thiết bị này. Cô/chú hãy gõ câu nói bên dưới hoặc tải file ghi âm từ điện thoại.'
+          'Không mở được Micro trên thiết bị này. Anh/chị hãy gõ câu nói bên dưới hoặc tải file ghi âm từ điện thoại.'
         );
       }
     }
@@ -217,19 +218,19 @@ export function AddPage({
           <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="font-heading text-xl font-bold tracking-tight text-foreground">
-                Ghi sổ tự nhiên cùng Trợ lý AI Keiki
+                Thêm chứng từ mới
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                Dành cho mọi Doanh nghiệp Vừa &amp; Nhỏ (SME) và Hộ kinh doanh tại Việt Nam
+                Chụp hóa đơn, dán ảnh chuyển khoản hoặc nói trực tiếp để lên sổ thu chi.
               </p>
             </div>
             {quota && quota.enforced && (
               <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold ${
                   quota.ai_scans_remaining === 0
-                    ? 'border-[#B91C1C]/35 bg-red-50 text-[#B91C1C] dark:border-red-500/40 dark:bg-red-950/50 dark:text-red-300'
+                    ? 'border-crimson-ink/35 bg-red-50 text-crimson-ink dark:border-red-500/40 dark:bg-red-950/50'
                     : quota.ai_scans_remaining <= 5
-                      ? 'border-[#B45309]/35 bg-amber-50 text-[#B45309] dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-300'
+                      ? 'border-amber-ink/35 bg-amber-50 text-amber-ink dark:border-amber-500/40 dark:bg-amber-950/50'
                       : 'border-border bg-muted/60 text-muted-foreground'
                 }`}
               >
@@ -243,27 +244,26 @@ export function AddPage({
             <div
               className={`mb-4 flex items-start gap-2 rounded-xl border p-3 text-xs font-medium ${
                 quota.ai_scans_remaining === 0
-                  ? 'border-[#B91C1C]/35 bg-red-50 text-[#B91C1C] dark:border-red-500/40 dark:bg-red-950/50 dark:text-red-300'
-                  : 'border-[#B45309]/35 bg-amber-50 text-[#B45309] dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-300'
+                  ? 'border-crimson-ink/35 bg-red-50 text-crimson-ink dark:border-red-500/40 dark:bg-red-950/50'
+                  : 'border-amber-ink/35 bg-amber-50 text-amber-ink dark:border-amber-500/40 dark:bg-amber-950/50'
               }`}
             >
               <AppIcon name="warning" className="mt-0.5 shrink-0 text-sm" />
               <span>
                 {quota.ai_scans_remaining === 0
-                  ? `Hộ kinh doanh đã dùng hết ${quota.ai_scans_limit} lượt AI đọc chứng từ trong tháng ${quota.month}. Bạn vẫn có thể thêm giao dịch thủ công không giới hạn ở mục Sổ kế toán.`
+                  ? `Hộ kinh doanh đã dùng hết ${quota.ai_scans_limit} lượt AI đọc chứng từ trong tháng ${quota.month}. Anh/chị vẫn có thể thêm giao dịch thủ công không giới hạn ở mục Sổ kế toán.`
                   : `Sắp hết hạn mức AI tháng ${quota.month} (còn ${quota.ai_scans_remaining} lượt đọc chứng từ). Ghi sổ thủ công luôn không giới hạn.`}
               </span>
             </div>
           )}
 
           {geminiConfigured === false && (
-            <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-50/90 p-3 text-xs font-medium text-[#92400E] dark:border-amber-500/35 dark:bg-amber-950/50 dark:text-amber-300">
+            <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-50/90 p-3 text-xs font-medium text-amber-ink dark:border-amber-500/35 dark:bg-amber-950/50">
               <AppIcon name="key" className="mt-0.5 shrink-0 text-sm" />
               <span>
-                Chế độ OCR ảnh &amp; file ghi âm đang tạm nghỉ vì chưa điền{' '}
-                <code className="font-mono font-bold">GEMINI_API_KEY</code> trong{' '}
-                <code className="font-mono">backend/.env</code>. Bạn vẫn có thể thử{' '}
-                <strong>Ghi sổ bằng câu nói văn bản</strong> hoặc nhập tay bên Sổ kế toán.
+                Chế độ đọc ảnh và file ghi âm tự động đang tạm bảo trì trên máy chủ. Anh/chị vẫn
+                có thể dùng chức năng <strong>nhập câu nói văn bản</strong> hoặc bấm{' '}
+                <strong>Ghi tay vào sổ</strong> ngay bên Sổ kế toán.
               </span>
             </div>
           )}
@@ -311,7 +311,7 @@ export function AddPage({
                 type="button"
                 disabled={isUploading || isRunning}
                 onClick={() => receiptInputRef.current?.click()}
-                className="btn-shimmer group relative flex w-full cursor-pointer items-center gap-4 overflow-hidden rounded-2xl bg-gradient-to-r from-[#2E2396] via-[#3A2EB5] to-[#2E2396] p-4 text-left text-white shadow-md shadow-[#2E2396]/25 transition-all hover:-translate-y-0.5 hover:shadow-lg hover:shadow-[#2E2396]/35 disabled:opacity-60"
+                className="btn-shimmer group relative flex w-full cursor-pointer items-center gap-4 overflow-hidden rounded-2xl bg-primary p-4 text-left text-primary-foreground shadow-md shadow-[#2E2396]/25 transition-[transform,box-shadow,background-color] hover:-translate-y-0.5 hover:bg-[#231978] hover:shadow-lg hover:shadow-[#2E2396]/35 disabled:opacity-60 dark:hover:bg-indigo-500"
               >
                 {(isUploading || isRunning) && <div aria-hidden="true" className="scan-beam" />}
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/15 backdrop-blur transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-3">
@@ -327,21 +327,11 @@ export function AddPage({
                 <button
                   type="button"
                   disabled={isUploading || isRunning}
-                  onClick={() => receiptInputRef.current?.click()}
-                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[#2E2396] hover:underline dark:text-indigo-300"
-                >
-                  <AppIcon name="photo_camera" className="text-sm" />
-                  Mở Camera sau ĐT
-                </button>
-                <span className="text-muted-foreground/60">•</span>
-                <button
-                  type="button"
-                  disabled={isUploading || isRunning}
                   onClick={() => receiptGalleryInputRef.current?.click()}
-                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[#0B6E54] hover:underline dark:text-emerald-400"
+                  className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-bold text-emerald-ink hover:bg-muted/60 hover:underline"
                 >
                   <AppIcon name="photo_library" className="text-sm" />
-                  Chọn ảnh hóa đơn từ Album ĐT
+                  Chọn ảnh hóa đơn từ Album điện thoại
                 </button>
               </div>
             </div>
@@ -362,60 +352,72 @@ export function AddPage({
               type="button"
               disabled={isUploading || isRunning}
               onClick={handleClipboardButton}
-              className="card-interactive group flex cursor-pointer items-center gap-4 rounded-2xl border border-[#0B6E54]/35 bg-gradient-to-r from-emerald-50/85 to-white p-4 text-left text-foreground transition hover:border-[#0B6E54]/60 disabled:opacity-60 dark:border-emerald-500/35 dark:from-emerald-950/55 dark:to-card"
+              className="card-interactive group flex cursor-pointer items-center gap-4 rounded-2xl border border-emerald-ink/35 bg-gradient-to-r from-emerald-50/85 to-white p-4 text-left text-foreground transition hover:border-emerald-ink/60 disabled:opacity-60 dark:border-emerald-500/35 dark:from-emerald-950/55 dark:to-card"
             >
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#0B6E54] text-white shadow-xs transition-transform duration-300 group-hover:scale-105 dark:bg-emerald-600">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-fill text-white shadow-xs transition-transform duration-300 group-hover:scale-105">
                 <AppIcon name="content_paste_go" className="text-3xl" />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="text-base font-bold text-[#0B6E54] sm:text-lg dark:text-emerald-300">
+                <div className="text-base font-bold text-emerald-ink sm:text-lg">
                   {vi.actions.pasteTransfer}
                 </div>
                 <div className="text-xs text-muted-foreground">{vi.actions.pasteTransferSub}</div>
               </div>
-              <AppIcon name="chevron_right" className="text-2xl text-[#0B6E54] transition-transform group-hover:translate-x-1 dark:text-emerald-400" />
+              <AppIcon name="chevron_right" className="text-2xl text-emerald-ink transition-transform group-hover:translate-x-1" />
             </button>
 
-            {/* 3. Speak Voice Input */}
-            <button
-              type="button"
-              disabled={isUploading || isRunning}
-              onClick={() => {
-                if (isRecording) {
-                  void startOrStopMic();
-                } else {
-                  setVoiceBoxOpen((v) => !v);
-                }
-              }}
-              className={`card-interactive group flex cursor-pointer items-center gap-4 rounded-2xl border p-4 text-left transition ${
-                isRecording
-                  ? 'border-[#B91C1C] bg-red-50 text-[#B91C1C] shadow-md shadow-red-900/10 dark:border-red-500/60 dark:bg-red-950/60 dark:text-red-300'
-                  : 'border-border bg-muted/45 text-foreground hover:border-[#2E2396] dark:hover:border-indigo-400'
-              }`}
-            >
-              <span
-                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white transition-transform duration-300 group-hover:scale-105 ${
-                  isRecording ? 'animate-pulse bg-[#B91C1C]' : 'bg-[#2E2396] dark:bg-indigo-600'
+            {/* 3. Speak Voice Input (1-tap starts mic right away; secondary toggle for text/file fallback) */}
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                disabled={isUploading || isRunning}
+                onClick={() => void startOrStopMic()}
+                className={`card-interactive group flex w-full cursor-pointer items-center gap-4 rounded-2xl border p-4 text-left transition ${
+                  isRecording
+                    ? 'border-destructive bg-red-50 text-crimson-ink shadow-md shadow-red-900/10 dark:border-red-500/60 dark:bg-red-950/60'
+                    : 'border-border bg-muted/45 text-foreground hover:border-brand-ink'
                 }`}
               >
-                {isRecording ? (
-                  <span className="flex h-5 items-end gap-1" aria-hidden="true">
-                    <span className="voice-bar h-5 w-1 rounded-full bg-white" />
-                    <span className="voice-bar h-5 w-1 rounded-full bg-white [animation-delay:0.2s]" />
-                    <span className="voice-bar h-5 w-1 rounded-full bg-white [animation-delay:0.4s]" />
-                  </span>
-                ) : (
-                  <AppIcon name="mic" className="text-3xl" />
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="text-base font-bold sm:text-lg">
-                  {isRecording ? vi.actions.stopRecording : vi.actions.speakVoice}
+                <span
+                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white transition-transform duration-300 group-hover:scale-105 ${
+                    isRecording
+                      ? 'animate-pulse bg-destructive motion-reduce:animate-none'
+                      : 'bg-primary'
+                  }`}
+                >
+                  {isRecording ? (
+                    <span className="flex h-5 items-end gap-1" aria-hidden="true">
+                      <span className="voice-bar h-5 w-1 rounded-full bg-white" />
+                      <span className="voice-bar h-5 w-1 rounded-full bg-white [animation-delay:0.2s]" />
+                      <span className="voice-bar h-5 w-1 rounded-full bg-white [animation-delay:0.4s]" />
+                    </span>
+                  ) : (
+                    <AppIcon name="mic" className="text-3xl" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-base font-bold sm:text-lg">
+                    {isRecording ? vi.actions.stopRecording : vi.actions.speakVoice}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {isRecording ? 'Đang nghe... chạm lại để dừng và ghi sổ ngay' : vi.actions.speakVoiceSub}
+                  </div>
                 </div>
-                <div className="text-xs text-muted-foreground">{vi.actions.speakVoiceSub}</div>
+                <AppIcon name={isRecording ? 'stop_circle' : 'chevron_right'} className="text-2xl text-brand-ink" />
+              </button>
+
+              <div className="flex items-center justify-end px-1">
+                <button
+                  type="button"
+                  aria-expanded={voiceBoxOpen}
+                  onClick={() => setVoiceBoxOpen((v) => !v)}
+                  className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-bold text-brand-ink hover:bg-muted/60 hover:underline"
+                >
+                  <AppIcon name={voiceBoxOpen ? 'expand_less' : 'edit_note'} className="text-sm" />
+                  {voiceBoxOpen ? 'Ẩn khung gõ chữ / tải file âm thanh' : 'Hoặc gõ câu nói / tải file ghi âm'}
+                </button>
               </div>
-              <AppIcon name={voiceBoxOpen ? 'expand_less' : 'expand_more'} className="text-2xl text-[#2E2396] dark:text-indigo-400" />
-            </button>
+            </div>
           </div>
 
           {/* Voice Input Panel */}
@@ -425,83 +427,93 @@ export function AddPage({
                 initial={{ opacity: 0, height: 0, y: -8 }}
                 animate={{ opacity: 1, height: 'auto', y: 0 }}
                 exit={{ opacity: 0, height: 0, y: -8 }}
-                transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                 className="overflow-hidden"
               >
-                <div className="mt-4 rounded-xl border border-[#2E2396]/15 bg-muted/45 p-4 dark:border-indigo-400/25">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#2E2396] dark:text-indigo-300">
-                  <AppIcon name="mic" className="text-base" />
-                  Ghi âm giọng nói hoặc nhập câu lệnh tiếng Việt:
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={isRecording ? 'destructive-solid' : 'default'}
-                    onClick={startOrStopMic}
-                  >
-                    <AppIcon name={isRecording ? 'stop_circle' : 'mic'} className="text-base" />
-                    {isRecording ? 'Đang thu âm... Bấm dừng' : 'Bật Micro'}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => mobileAudioInputRef.current?.click()}
-                    className="text-[#2E2396] dark:text-indigo-300"
-                  >
-                    <AppIcon name="smartphone" className="text-base" />
-                    Tải file âm thanh ĐT
-                  </Button>
-                </div>
-              </div>
+                <div className="mt-4 rounded-xl border border-brand-ink/15 bg-muted/45 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor={voiceTranscriptId}
+                      className="inline-flex items-center gap-1.5 text-sm font-bold text-brand-ink"
+                    >
+                      <AppIcon name="mic" className="text-base" />
+                      Ghi âm giọng nói hoặc nhập câu lệnh tiếng Việt:
+                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="default"
+                        variant={isRecording ? 'destructive-solid' : 'default'}
+                        onClick={startOrStopMic}
+                        className="min-h-10 font-bold"
+                      >
+                        <AppIcon name={isRecording ? 'stop_circle' : 'mic'} className="text-base" />
+                        {isRecording ? 'Đang thu âm... Bấm dừng' : 'Bật Micro'}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="default"
+                        variant="outline"
+                        onClick={() => mobileAudioInputRef.current?.click()}
+                        className="min-h-10 text-brand-ink"
+                      >
+                        <AppIcon name="smartphone" className="text-base" />
+                        Tải file âm thanh ĐT
+                      </Button>
+                    </div>
+                  </div>
 
-              <textarea
-                rows={2}
-                value={spokenText}
-                onChange={(e) => setSpokenText(e.target.value)}
-                className="mt-2.5 w-full rounded-xl border border-border bg-card p-3 text-sm font-medium text-foreground focus:border-[#2E2396] focus:outline-none dark:focus:border-indigo-400"
-                placeholder="Bấm Bật Micro để nói hoặc nhập nội dung giao dịch của bạn..."
-              />
+                  <textarea
+                    id={voiceTranscriptId}
+                    rows={2}
+                    value={spokenText}
+                    onChange={(e) => setSpokenText(e.target.value)}
+                    className="mt-2.5 w-full rounded-xl border border-border bg-card p-3 text-base font-medium text-foreground focus:border-primary focus:outline-none sm:text-sm"
+                    placeholder="Bấm Bật Micro để nói hoặc nhập nội dung giao dịch của anh/chị..."
+                  />
 
-              <div className="mt-3 flex justify-end">
-                <Button
-                  type="button"
-                  disabled={isUploading || isRunning || !spokenText.trim()}
-                  onClick={() => handleSubmitVoiceText(spokenText.trim())}
-                  size="lg"
-                >
-                  <AppIcon name="send" className="text-lg" />
-                  Gửi câu nói cho Keiki ghi sổ
-                </Button>
-              </div>
+                  <div className="mt-3 flex justify-end">
+                    <Button
+                      type="button"
+                      disabled={isUploading || isRunning || !spokenText.trim()}
+                      onClick={() => handleSubmitVoiceText(spokenText.trim())}
+                      size="lg"
+                    >
+                      <AppIcon name="send" className="text-lg" />
+                      Gửi câu nói cho Keiki ghi sổ
+                    </Button>
+                  </div>
                 </div>
               </motion.div>
             )}
           </AnimatePresence>
 
           {infoMsg && (
-            <div className="mt-4 flex items-start gap-2 rounded-xl border border-[#2E2396]/25 bg-indigo-50/70 p-3 text-xs font-medium text-[#2E2396] dark:border-indigo-400/35 dark:bg-indigo-950/50 dark:text-indigo-300">
+            <div
+              role="status"
+              className="mt-4 flex items-start gap-2 rounded-xl border border-brand-ink/25 bg-indigo-50/70 p-3 text-xs font-medium text-brand-ink dark:bg-indigo-950/50"
+            >
               <AppIcon name="help" className="mt-0.5 shrink-0 text-base" />
               <span>{infoMsg}</span>
             </div>
           )}
 
           {errorMsg && (
-            <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#B91C1C]/35 bg-red-50 p-3 text-sm font-medium text-[#B91C1C] dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300">
+            <div
+              role="alert"
+              className="mt-4 flex items-center gap-2 rounded-xl border border-crimson-ink/35 bg-red-50 p-3 text-sm font-medium text-crimson-ink dark:border-red-500/35 dark:bg-red-950/50"
+            >
               <AppIcon name="warning" className="shrink-0 text-lg" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           <div className="mt-4 flex items-start gap-2 rounded-xl bg-muted/55 p-3 text-xs text-muted-foreground">
-            <AppIcon name="shield" className="mt-0.5 shrink-0 text-sm text-[#0B6E54] dark:text-emerald-400" />
+            <AppIcon name="shield" className="mt-0.5 shrink-0 text-sm text-emerald-ink" />
             <span>
-              <strong className="text-foreground">Minh bạch xử lý AI:</strong> Khi cô/chú chụp ảnh,
-              dán ảnh VietQR hoặc ghi âm, dữ liệu chứng từ được gửi qua máy chủ bảo mật tới{' '}
-              <strong>Google Gemini API</strong> để bóc tách chữ viết tay/giọng nói trước khi đối
-              chiếu số học và lưu sổ riêng tư cho hộ kinh doanh.
+              Khi anh/chị chụp ảnh, dán ảnh VietQR hoặc ghi âm, chứng từ được gửi qua kết nối bảo
+              mật tới Google Gemini API để đọc chữ, sau đó đối chiếu phép tính và lưu riêng theo tài
+              khoản hộ kinh doanh.
             </span>
           </div>
         </CardContent>

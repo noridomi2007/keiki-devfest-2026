@@ -5,8 +5,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/endpoints';
 import { AgentTimeline } from '../components/AgentTimeline';
-import { AppIcon } from '../components/AppIcon';
-import { vi as viLocale } from '../i18n/vi';
+import { AppIcon, type IconName } from '../components/AppIcon';
+import { OdometerNumber } from '../components/OdometerNumber';
+import { formatToolName, formatWarningCode, vi as viLocale } from '../i18n/vi';
 import type { CategoryType, Item, TaxGroupType } from '../types/contract';
 import { currentMonthVietnam, formatDateVi, formatVnd, todayVietnamIso } from '../utils/money';
 import {
@@ -194,13 +195,20 @@ describe('API client & Speech helpers', () => {
 });
 
 describe('UI Components & Synced Copy Checks', () => {
-  it('renders rule, calendar_month, upload_file icons and synced AgentTimeline label', () => {
-    const fallbackHtml = renderToStaticMarkup(React.createElement(AppIcon, { name: '__unknown__' }));
-    for (const iconName of ['rule', 'calendar_month', 'upload_file']) {
+  it('renders rule, calendar_month, upload_file, info, refresh icons and synced AgentTimeline label', () => {
+    const fallbackHtml = renderToStaticMarkup(React.createElement(AppIcon, { name: '__unknown__' as IconName }));
+    for (const iconName of ['rule', 'calendar_month', 'upload_file', 'info', 'refresh'] as const) {
       const html = renderToStaticMarkup(React.createElement(AppIcon, { name: iconName }));
       expect(html).toContain('<svg');
       expect(html).not.toBe(fallbackHtml);
     }
+
+    const odometerHtml = renderToStaticMarkup(React.createElement(OdometerNumber, { value: '+900.000 đ' }));
+    expect(odometerHtml).toContain('<span class="sr-only">+900.000 đ</span>');
+    expect(odometerHtml).toContain('aria-hidden="true"');
+
+    expect(formatWarningCode('CROSS_DUPLICATE')).toBe('Nghi trùng chứng từ');
+    expect(formatToolName('search_transactions')).toBe('Tìm kiếm bút toán trong sổ');
 
     const timelineHtml = renderToStaticMarkup(
       React.createElement(AgentTimeline, {
@@ -225,7 +233,7 @@ describe('UI Components & Synced Copy Checks', () => {
     expect(timelineHtml).not.toContain('Firestore');
   });
 
-  it('keeps LandingPage synced with 5 Circular 152 groups, 5 Excel sheets, and Telegram Bot', () => {
+  it('keeps LandingPage synced and Operate pages free of inconsistent pronoun drift', () => {
     const landingSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/pages/LandingPage.tsx'),
       'utf-8'
@@ -233,5 +241,11 @@ describe('UI Components & Synced Copy Checks', () => {
     expect(landingSrc).toContain('5 nhóm ngành thuế suất GTGT + TNCN');
     expect(landingSrc).toContain('Đủ bộ 5 biểu mẫu Excel');
     expect(landingSrc).toContain('Telegram Bot');
+
+    for (const file of ['AddPage.tsx', 'LedgerPage.tsx', 'ReviewPage.tsx', 'ReportPage.tsx']) {
+      const src = fs.readFileSync(path.resolve(process.cwd(), 'src/pages', file), 'utf-8');
+      expect(src.toLowerCase()).not.toContain('cô/chú');
+      expect(src.toLowerCase()).not.toContain('quý doanh nghiệp');
+    }
   });
 });

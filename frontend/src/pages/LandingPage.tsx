@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useRef, useState, useEffect, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   AnimatePresence,
   MotionConfig,
   motion,
   useMotionValue,
+  useReducedMotion,
   useScroll,
   useSpring,
   useTransform,
 } from 'motion/react';
-import { AppIcon } from '@/components/AppIcon';
+import { AppIcon, type IconName } from '@/components/AppIcon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -30,10 +31,8 @@ import { KeikiMark } from '../components/KeikiMark';
 import { OdometerNumber } from '../components/OdometerNumber';
 import {
   MaskedLine,
-  ScrollChapterRail,
   ScrollProgressBar,
   ScrollReveal,
-  type ChapterItem,
 } from '../components/ScrollChoreography';
 import { Stamp } from '../components/Stamp';
 import { StepwiseTransform } from '../components/StepwiseTransform';
@@ -119,20 +118,63 @@ const HERO_PARSE_FEED = [
 ];
 
 const FLOATING_NAV_ITEMS = [
-  { id: 'hanh-trinh', roman: 'I', label: 'Hành trình' },
-  { id: 'thu-nghiem', roman: 'II', label: 'Thử bắt lỗi' },
-  { id: 'quy-trinh', roman: 'III', label: 'Cách hoạt động' },
-  { id: 'bo-so-ke-toan', roman: 'IV', label: 'Bộ sổ TT 152' },
+  { id: 'hanh-trinh', label: 'Hành trình' },
+  { id: 'thu-nghiem', label: 'Thử bắt lỗi' },
+  { id: 'quy-trinh', label: 'Cách hoạt động' },
+  { id: 'bo-so-ke-toan', label: 'Bộ sổ TT 152' },
 ];
 
-const CHAPTER_RAIL_ITEMS: ChapterItem[] = [
-  { id: 'hero-top', roman: '0', label: 'Mở đầu' },
-  { id: 'hanh-trinh', roman: 'I', label: 'Hành trình 4 bước' },
-  { id: 'thu-nghiem', roman: 'II', label: 'Thử bắt lỗi' },
-  { id: 'quy-trinh', roman: 'III', label: 'Cách hoạt động' },
-  { id: 'bo-so-ke-toan', roman: 'IV', label: 'Bộ sổ TT 152 & Vay vốn' },
-  { id: 'dang-nhap', roman: 'V', label: 'Mở sổ ngay' },
-];
+function HeroParseTicker() {
+  const [feedIdx, setFeedIdx] = useState<number>(0);
+  const prefersReduced = useReducedMotion();
+
+  useEffect(() => {
+    if (prefersReduced) return;
+    const timer = window.setInterval(() => {
+      setFeedIdx((prev) => (prev + 1) % HERO_PARSE_FEED.length);
+    }, 3200);
+    return () => window.clearInterval(timer);
+  }, [prefersReduced]);
+
+  const currentFeed = HERO_PARSE_FEED[feedIdx];
+
+  return (
+    <motion.div
+      initial={{ opacity: 0.96, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.48, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
+      className="glass-surface mt-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-ink/15 px-3.5 py-2.5 text-xs shadow-sm"
+    >
+      <span className="inline-flex min-w-0 items-center gap-2 font-medium text-muted-foreground">
+        <span className="audit-live-dot inline-block h-2 w-2 shrink-0 rounded-full bg-emerald-ink" />
+        <AnimatePresence mode="wait">
+          <motion.span
+            key={currentFeed.raw}
+            initial={{ opacity: 0, y: 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -5 }}
+            transition={{ duration: 0.24 }}
+            className="truncate font-medium text-foreground"
+          >
+            {currentFeed.raw}
+          </motion.span>
+        </AnimatePresence>
+      </span>
+      <AnimatePresence mode="wait">
+        <motion.span
+          key={`${currentFeed.sheet}-${currentFeed.result}`}
+          initial={{ opacity: 0, scale: 0.94 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.94 }}
+          transition={{ duration: 0.22 }}
+          className="shrink-0 rounded-md bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-brand-ink tabular-nums"
+        >
+          → {currentFeed.sheet} • {currentFeed.result}
+        </motion.span>
+      </AnimatePresence>
+    </motion.div>
+  );
+}
 
 function MetricItem({
   value,
@@ -148,7 +190,7 @@ function MetricItem({
   suffix?: string;
   label: string;
   detail: string;
-  icon: string;
+  icon: IconName;
   accent: 'indigo' | 'emerald' | 'amber' | 'slate';
   delay?: number;
   active: boolean;
@@ -156,9 +198,9 @@ function MetricItem({
   const animated = useAnimatedNumber(value, active, 850);
   const formatted = `${value < 10 && value > 0 ? `0${animated}` : animated}${suffix}`;
   const accentStyles = {
-    indigo: 'from-[#2E2396] to-[#4F46E5] bg-[#2E2396]/10 text-[#2E2396] dark:bg-indigo-500/20 dark:text-indigo-300',
-    emerald: 'from-[#0B6E54] to-emerald-500 bg-emerald-50 text-[#0B6E54] dark:bg-emerald-500/20 dark:text-emerald-300',
-    amber: 'from-amber-500 to-orange-500 bg-amber-50 text-[#92400E] dark:bg-amber-500/20 dark:text-amber-300',
+    indigo: 'from-[#2E2396] to-[#4F46E5] bg-primary/10 text-brand-ink',
+    emerald: 'from-[#0B6E54] to-emerald-500 bg-emerald-50 text-emerald-ink dark:bg-emerald-500/20',
+    amber: 'from-amber-500 to-orange-500 bg-amber-50 text-amber-ink dark:bg-amber-500/20',
     slate: 'from-slate-700 to-slate-900 dark:from-slate-400 dark:to-slate-200 bg-secondary text-foreground',
   }[accent];
 
@@ -179,7 +221,7 @@ function MetricItem({
           <AppIcon name={icon} className="text-lg" />
         </span>
       </div>
-      <div className="mt-2 text-sm font-bold text-[#2E2396] dark:text-indigo-300">{label}</div>
+      <div className="mt-2 text-sm font-bold text-brand-ink">{label}</div>
       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{detail}</p>
     </motion.div>
   );
@@ -196,7 +238,7 @@ export function LandingPage({
 }: LandingPageProps) {
   const [heroScenario, setHeroScenario] = useState<'clean' | 'duplicate'>('duplicate');
   const [activeSheet, setActiveSheet] = useState<SheetKey>('S2a-HKD');
-  const [feedIdx, setFeedIdx] = useState<number>(0);
+  const prefersReduced = useReducedMotion();
 
   const [metricsRef, metricsVisible] = useReveal<HTMLDivElement>(0.15);
   const heroRef = useRef<HTMLElement>(null);
@@ -214,7 +256,7 @@ export function LandingPage({
   const smoothTiltY = useSpring(cardTiltY, { stiffness: 220, damping: 24 });
 
   const handleHeroCardMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType !== 'mouse' || prefersReduced) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const px = (e.clientX - rect.left) / rect.width - 0.5;
     const py = (e.clientY - rect.top) / rect.height - 0.5;
@@ -228,67 +270,55 @@ export function LandingPage({
   };
 
   const selectedSheet = SHEET_SPECS.find((s) => s.code === activeSheet) || SHEET_SPECS[0];
-  const currentFeed = HERO_PARSE_FEED[feedIdx];
-
-  useEffect(() => {
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    ) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setFeedIdx((prev) => (prev + 1) % HERO_PARSE_FEED.length);
-    }, 3200);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (el) {
+      el.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' });
+    }
   };
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen overflow-x-clip bg-background text-foreground">
         <ScrollProgressBar />
-        <ScrollChapterRail chapters={CHAPTER_RAIL_ITEMS} onNavigate={scrollToSection} />
 
         {/* Sticky Top Navbar */}
         <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-            <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
-              <KeikiMark className="h-9 w-9 shrink-0" />
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
+            <div className="flex shrink-0 items-center gap-2 whitespace-nowrap sm:gap-2.5">
+              <KeikiMark className="h-8 w-8 shrink-0 sm:h-9 sm:w-9" />
               <div className="flex items-baseline gap-2">
-                <span className="font-heading text-lg font-extrabold tracking-tight text-foreground">
+                <span className="font-heading text-base font-extrabold tracking-tight text-foreground sm:text-lg">
                   Keiki
                 </span>
               </div>
             </div>
 
-            <nav className="hidden shrink-0 items-center gap-6 whitespace-nowrap text-xs font-semibold text-muted-foreground lg:flex">
-              <a href="#hanh-trinh" className="transition hover:text-[#2E2396] dark:hover:text-indigo-300">
+            <nav aria-label="Điều hướng giới thiệu" className="hidden shrink-0 items-center gap-6 whitespace-nowrap text-xs font-semibold text-muted-foreground lg:flex">
+              <a href="#hanh-trinh" className="transition hover:text-brand-ink">
                 Xem cách biến đổi
               </a>
-              <a href="#thu-nghiem" className="transition hover:text-[#2E2396] dark:hover:text-indigo-300">
+              <a href="#thu-nghiem" className="transition hover:text-brand-ink">
                 Thử bắt lỗi
               </a>
-              <a href="#quy-trinh" className="transition hover:text-[#2E2396] dark:hover:text-indigo-300">
+              <a href="#quy-trinh" className="transition hover:text-brand-ink">
                 Cách hoạt động
               </a>
-              <a href="#bo-so-ke-toan" className="transition hover:text-[#2E2396] dark:hover:text-indigo-300">
+              <a href="#bo-so-ke-toan" className="transition hover:text-brand-ink">
                 Bộ sổ kế toán
               </a>
             </nav>
 
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={onOpenMobileModal}
+                aria-label="Mở trên Điện thoại bằng mã QR"
                 title="Mở trên Điện thoại (Mã QR)"
-                className="h-8 w-8 px-0 text-xs sm:h-9 sm:w-auto sm:px-2.5"
+                className="hidden h-9 w-9 px-0 text-xs sm:inline-flex sm:w-auto sm:px-2.5"
               >
                 <AppIcon name="qr_code_2" className="text-base" />
                 <span className="hidden md:inline">QR</span>
@@ -299,6 +329,7 @@ export function LandingPage({
                 variant={isDark ? 'default' : 'outline'}
                 size="sm"
                 onClick={onToggleTheme}
+                aria-pressed={isDark}
                 aria-label={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
                 title={isDark ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối'}
                 className="h-8 w-8 px-0 text-xs sm:h-9 sm:w-auto sm:px-2.5"
@@ -312,6 +343,8 @@ export function LandingPage({
                 variant={largeText ? 'default' : 'outline'}
                 size="sm"
                 onClick={onToggleLargeText}
+                aria-pressed={largeText}
+                aria-label="Bật hoặc tắt chế độ Chữ to dễ đọc"
                 title="Bật chế độ Chữ to dễ đọc"
                 className="h-8 w-8 px-0 text-xs sm:h-9 sm:w-auto sm:px-2.5"
               >
@@ -324,7 +357,7 @@ export function LandingPage({
                 variant="outline"
                 size="sm"
                 onClick={() => onNavigateLogin('login')}
-                className="hidden h-9 px-3 text-xs sm:inline-flex"
+                className="inline-flex h-8 whitespace-nowrap px-2 text-xs sm:h-9 sm:px-3"
               >
                 Đăng nhập
               </Button>
@@ -333,7 +366,7 @@ export function LandingPage({
                 type="button"
                 size="sm"
                 onClick={() => onNavigateLogin('register')}
-                className="h-8 px-2.5 text-xs sm:h-9 sm:px-3"
+                className="hidden h-8 whitespace-nowrap px-2 text-xs sm:inline-flex sm:h-9 sm:px-3"
               >
                 <span>Mở sổ</span>
                 <AppIcon name="arrow_forward" className="text-sm" />
@@ -353,15 +386,11 @@ export function LandingPage({
             <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
               {/* Hero Left: Masked Kinetic Typography Entrance */}
               <motion.div style={{ y: heroLeftY }} className="min-w-0 lg:col-span-6">
-                <p className="mb-3 font-mono text-xs font-semibold tracking-wider text-[#0B6E54] uppercase dark:text-emerald-400">
-                  Gemini Vision + Kiểm toán Python • Sổ sách tự động
-                </p>
-
                 <h1 className="font-heading text-4xl font-extrabold leading-[1.08] tracking-tight text-foreground sm:text-5xl lg:text-[3.25rem]">
                   <MaskedLine delay={0.05}>Chụp hóa đơn.</MaskedLine>
                   <MaskedLine delay={0.16}>Nói một câu.</MaskedLine>
                   <MaskedLine delay={0.27}>
-                    <span className="text-[#2E2396] dark:text-indigo-400">Sổ sách tự vào đúng dòng.</span>
+                    <span className="text-brand-ink">Sổ sách tự vào đúng dòng.</span>
                   </MaskedLine>
                 </h1>
 
@@ -372,8 +401,8 @@ export function LandingPage({
                   className="mt-5 max-w-[58ch] text-base leading-relaxed text-muted-foreground"
                 >
                   Bán hàng cả ngày mệt nhoài, tối về khỏi phải lật từng tờ bill cộng tay hay đau đầu
-                  chia cột sổ sách. Cứ chụp lại hóa đơn, ảnh chuyển khoản hoặc đọc miệng vài chữ —
-                  Keiki tự nhặt số, kiểm lại cho đỡ nhầm lẫn rồi xếp gọn vào đủ 4 cuốn sổ thuế.
+                  chia cột sổ sách. Cứ chụp lại hóa đơn, ảnh chuyển khoản hoặc đọc miệng vài chữ,
+                  Keiki sẽ tự nhặt số, kiểm lại để tránh nhầm lẫn rồi xếp gọn vào đúng bộ sổ thuế.
                 </motion.p>
 
                 <motion.div
@@ -386,7 +415,7 @@ export function LandingPage({
                     type="button"
                     size="lg"
                     onClick={() => scrollToSection('thu-nghiem')}
-                    className="btn-shimmer group h-12 rounded-xl px-6 text-sm font-bold shadow-lg shadow-[#2E2396]/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-[#2E2396]/35 active:translate-y-px"
+                    className="btn-shimmer group h-12 rounded-xl px-6 text-sm font-bold shadow-lg shadow-[#2E2396]/25 transition-[transform,box-shadow,background-color] hover:-translate-y-0.5 hover:shadow-xl hover:shadow-[#2E2396]/35 active:translate-y-px"
                   >
                     <span>Thử bắt lỗi ngay</span>
                     <AppIcon name="play_arrow" className="text-lg transition-transform group-hover:translate-x-0.5" />
@@ -397,55 +426,21 @@ export function LandingPage({
                     variant="outline"
                     size="lg"
                     onClick={() => onNavigateLogin('login')}
-                    className="glass-surface h-12 rounded-xl border-[#2E2396]/20 px-6 text-sm font-bold transition-all hover:-translate-y-0.5 hover:border-[#2E2396]/45 active:translate-y-px dark:border-indigo-400/25"
+                    className="glass-surface h-12 rounded-xl border-brand-ink/20 px-6 text-sm font-bold transition-[transform,border-color,background-color] hover:-translate-y-0.5 hover:border-brand-ink/45 active:translate-y-px"
                   >
-                    <AppIcon name="menu_book" className="text-lg text-[#2E2396] dark:text-indigo-400" />
+                    <AppIcon name="menu_book" className="text-lg text-brand-ink" />
                     <span>Vào sổ của quán</span>
                   </Button>
                 </motion.div>
 
-                {/* Live Voice/OCR Parsing Ticker Strip */}
-                <motion.div
-                  initial={{ opacity: 0.96, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.48, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                  className="glass-surface mt-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2E2396]/15 px-3.5 py-2.5 text-xs shadow-sm dark:border-indigo-400/20"
-                >
-                  <span className="inline-flex min-w-0 items-center gap-2 font-medium text-muted-foreground">
-                    <span className="audit-live-dot inline-block h-2 w-2 shrink-0 rounded-full bg-[#0B6E54] dark:bg-emerald-400" />
-                    <AnimatePresence mode="wait">
-                      <motion.span
-                        key={currentFeed.raw}
-                        initial={{ opacity: 0, y: 5 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -5 }}
-                        transition={{ duration: 0.24 }}
-                        className="truncate font-medium text-foreground"
-                      >
-                        {currentFeed.raw}
-                      </motion.span>
-                    </AnimatePresence>
-                  </span>
-                  <AnimatePresence mode="wait">
-                    <motion.span
-                      key={`${currentFeed.sheet}-${currentFeed.result}`}
-                      initial={{ opacity: 0, scale: 0.94 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.94 }}
-                      transition={{ duration: 0.22 }}
-                      className="shrink-0 rounded-md bg-[#2E2396]/10 px-2 py-0.5 font-mono text-xs font-bold text-[#2E2396] tabular-nums dark:bg-indigo-500/20 dark:text-indigo-300"
-                    >
-                      → {currentFeed.sheet} • {currentFeed.result}
-                    </motion.span>
-                  </AnimatePresence>
-                </motion.div>
+                <HeroParseTicker />
 
                 <div className="mt-5 flex flex-wrap items-center gap-2">
-                  <Badge variant="outline" className="border-[#2E2396]/25 bg-card/90 text-[#2E2396] shadow-2xs dark:border-indigo-400/30 dark:text-indigo-300">
-                    Đối chiếu chứng từ tự động
+                  <Badge variant="outline" className="border-brand-ink/25 bg-card/90 text-brand-ink shadow-2xs">
+                    Gemini Vision + Kiểm toán Python
                   </Badge>
                   <Badge variant="secondary">
-                    <AppIcon name="send" className="text-xs text-[#2E2396] dark:text-indigo-400" />
+                    <AppIcon name="send" className="text-xs text-brand-ink" />
                     Ghi sổ nhanh qua Telegram Bot
                   </Badge>
                   <Badge variant="secondary">
@@ -469,7 +464,7 @@ export function LandingPage({
                 </div>
               </motion.div>
 
-              {/* Hero Right: 3D Interactive Ledger Specimen Card with OCR Scan Beam & Floating Badges */}
+              {/* Hero Right: 3D Interactive Ledger Specimen Card with OCR Scan Beam */}
               <motion.div
                 initial={{ opacity: 0.96, y: 14, scale: 0.985 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -482,30 +477,12 @@ export function LandingPage({
                 }}
                 onPointerMove={handleHeroCardMove}
                 onPointerLeave={resetHeroCardTilt}
-                className="relative min-w-0 will-change-transform lg:col-span-6"
+                className="relative min-w-0 lg:col-span-6"
               >
-                {/* Luminous Halo behind specimen card */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none -inset-3 absolute rounded-3xl bg-gradient-to-tr from-[#2E2396]/18 via-indigo-400/10 to-[#0B6E54]/18 blur-2xl"
-                />
-
-                {/* Floating 3D Badge Top-Right (desktop) */}
-                <div className="float-bob pointer-events-none -top-4 -right-3 absolute z-20 hidden items-center gap-1.5 rounded-full border border-[#0B6E54]/30 bg-card/95 px-3 py-1.5 text-xs font-bold text-[#0B6E54] shadow-lg backdrop-blur xl:flex dark:border-emerald-500/35 dark:text-emerald-300">
-                  <AppIcon name="verified" className="text-sm" />
-                  <span>Python khớp 100%</span>
-                </div>
-
-                {/* Floating 3D Badge Bottom-Left (desktop) */}
-                <div className="float-bob-slow pointer-events-none -bottom-4 -left-3 absolute z-20 hidden items-center gap-1.5 rounded-full border border-[#2E2396]/25 bg-[#111625]/95 px-3 py-1.5 text-xs font-bold text-white shadow-lg backdrop-blur xl:flex dark:border-indigo-400/30 dark:bg-indigo-950/95">
-                  <span className="audit-live-dot h-2 w-2 rounded-full bg-emerald-400" />
-                  <span>Quét OCR + VietQR tự động</span>
-                </div>
-
-                <Card className="card-interactive relative gap-0 overflow-hidden border-[#2E2396]/20 bg-card/95 py-0 shadow-xl shadow-[#2E2396]/10 dark:border-indigo-400/25">
+                <Card className="card-interactive relative gap-0 overflow-hidden border-brand-ink/20 bg-card/95 py-0 shadow-xl shadow-[#2E2396]/10">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-gradient-to-r from-background via-card to-background px-4 py-3">
                     <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#2E2396]/10 text-[#2E2396] dark:bg-indigo-500/20 dark:text-indigo-300">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-md bg-primary/10 text-brand-ink">
                         <AppIcon name="fact_check" className="text-sm" />
                       </span>
                       <span>Kiểm chứng sổ thực tế</span>
@@ -517,13 +494,13 @@ export function LandingPage({
                       <TabsList className="h-8 bg-secondary p-0.5">
                         <TabsTrigger
                           value="clean"
-                          className="h-7 cursor-pointer px-2.5 text-xs font-bold transition-all data-active:bg-[#0B6E54] data-active:text-white data-active:shadow-xs dark:data-active:bg-emerald-600"
+                          className="h-7 cursor-pointer px-2.5 text-xs font-bold transition-colors data-active:bg-emerald-fill data-active:text-white data-active:shadow-xs"
                         >
                           Hợp lệ
                         </TabsTrigger>
                         <TabsTrigger
                           value="duplicate"
-                          className="h-7 cursor-pointer px-2.5 text-xs font-bold transition-all data-active:bg-[#B91C1C] data-active:text-white data-active:shadow-xs dark:data-active:bg-red-600"
+                          className="h-7 cursor-pointer px-2.5 text-xs font-bold transition-colors data-active:bg-destructive data-active:text-white data-active:shadow-xs"
                         >
                           Trùng chéo VietQR
                         </TabsTrigger>
@@ -608,7 +585,7 @@ export function LandingPage({
 
                             <div className="rounded-xl bg-red-50/95 p-3.5 dark:border dark:border-red-500/25 dark:bg-red-950/50">
                               <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B91C1C] dark:text-red-300">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-crimson-ink">
                                   <AppIcon name="compare_arrows" className="text-base" />
                                   Nghi trùng bill chuyển khoản (CROSS_DUPLICATE)
                                 </span>
@@ -617,7 +594,7 @@ export function LandingPage({
                                 </Badge>
                               </div>
                               <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                                Keiki dừng lại hỏi bạn trước khi gộp hai giấy tờ làm một — để không
+                                Keiki dừng lại hỏi anh/chị trước khi gộp hai giấy tờ làm một để không
                                 bị ghi nhầm thành hai khoản chi giống nhau.
                               </p>
                             </div>
@@ -638,7 +615,7 @@ export function LandingPage({
               <button
                 type="button"
                 onClick={() => scrollToSection('hanh-trinh')}
-                className="shrink-0 cursor-pointer font-semibold text-[#2E2396] transition hover:underline dark:text-indigo-300"
+                className="min-h-9 shrink-0 cursor-pointer font-semibold text-brand-ink transition hover:underline"
               >
                 <span className="hidden sm:inline">CUỘN XUỐNG XEM CHI TIẾT ↓</span>
                 <span className="sm:hidden">XEM CHI TIẾT ↓</span>
@@ -696,32 +673,30 @@ export function LandingPage({
           </ScrollReveal>
         </section>
 
-        {/* Section I: Stepwise Before -> After Transformation Showcase (Sticky Scroll-Scrubbed) */}
+        {/* Section 1: Stepwise Before -> After Transformation Showcase */}
         <section id="hanh-trinh" className="mx-auto max-w-6xl px-4 pt-20 sm:px-6">
           <ScrollReveal y={24} className="mb-6 max-w-2xl">
             <h2 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-              <span className="mr-2 font-mono text-[#2E2396] dark:text-indigo-400">I.</span>
               Từ tờ bill nhàu đến dòng sổ thuế gọn gàng
             </h2>
             <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-muted-foreground">
-              Lướt chậm qua khu vực bên dưới (hoặc bấm từng bước) để xem một hóa đơn viết tay hay
-              câu nói vội tại quầy đi qua khâu kiểm tra nào trước khi lên sổ.
+              Chọn từng bước bên dưới để xem một hóa đơn viết tay hay câu nói vội tại quầy đi qua
+              những khâu kiểm tra nào trước khi vào sổ.
             </p>
           </ScrollReveal>
 
           <StepwiseTransform />
         </section>
 
-        {/* Section II: Interactive AI & Python Sandbox Workbench */}
+        {/* Section 2: Interactive AI & Python Sandbox Workbench */}
         <section id="thu-nghiem" className="mx-auto max-w-6xl px-4 pt-20 sm:px-6">
           <ScrollReveal y={24} className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl">
               <h2 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                <span className="mr-2 font-mono text-[#2E2396] dark:text-indigo-400">II.</span>
                 Tự tay thử bắt lỗi hóa đơn ngay tại đây
               </h2>
               <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-muted-foreground">
-                Bấm thử một lệnh mẫu bên dưới hoặc kéo chỉnh đơn giá xem Keiki tự nhân lại tiền,
+                Bấm thử một tình huống mẫu bên dưới hoặc kéo chỉnh đơn giá xem Keiki tự nhân lại tiền,
                 phát hiện giá nhảy vọt hay chặn bill chuyển khoản trùng như thế nào.
               </p>
             </div>
@@ -729,9 +704,9 @@ export function LandingPage({
               type="button"
               variant="link"
               onClick={() => onNavigateLogin('login')}
-              className="h-auto px-0 text-xs font-bold text-[#2E2396] dark:text-indigo-300"
+              className="h-auto min-h-9 px-0 text-xs font-bold text-brand-ink"
             >
-              <span>Thử bằng ảnh hóa đơn thật của bạn</span>
+              <span>Thử bằng ảnh hóa đơn thật của anh/chị</span>
               <AppIcon name="arrow_forward" className="text-base" />
             </Button>
           </ScrollReveal>
@@ -741,38 +716,34 @@ export function LandingPage({
           </ScrollReveal>
         </section>
 
-        {/* Section III: Dual-Engine Architecture + Live Signal Flow Diagram */}
+        {/* Section 3: Dual-Engine Architecture + Live Signal Flow Diagram */}
         <section id="quy-trinh" className="mx-auto max-w-6xl px-4 pt-20 sm:px-6">
           <ScrollReveal y={24} className="mb-6 max-w-2xl">
             <h2 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-              <span className="mr-2 font-mono text-[#2E2396] dark:text-indigo-400">III.</span>
-              AI chỉ đọc chữ — Máy tính kiểm tiền, không lo tính ẩu
+              AI chỉ đọc chữ, máy tính kiểm tiền để không tính nhầm
             </h2>
             <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-muted-foreground">
-              Nhiều chủ quán ngại dùng AI làm sổ vì sợ nó tự đoán mò rồi cộng sai tiền. Keiki chia làm
-              2 khâu riêng: Gemini đọc ảnh và giọng nói; mọi phép tính, so giá và tìm bill trùng đều
-              chạy bằng công thức cố định.
+              Nhiều chủ quán ngại dùng AI làm sổ vì sợ cộng sai tiền. Keiki chia làm 2 khâu riêng:
+              Gemini đọc ảnh và giọng nói, còn mọi phép tính, so giá và tìm bill trùng đều chạy bằng
+              công thức cố định trên Python.
             </p>
           </ScrollReveal>
 
-          <Card className="card-interactive min-w-0 gap-0 overflow-hidden border-[#2E2396]/15 py-0 shadow-md shadow-slate-900/5 dark:border-indigo-400/20">
-            {/* Top Animated Signal Pipeline Strip with Traveling Light Packets */}
+          <Card className="card-interactive min-w-0 gap-0 overflow-hidden border-brand-ink/15 py-0 shadow-md shadow-slate-900/5">
+            {/* Top Animated Signal Pipeline Strip */}
             <div className="border-b border-border bg-gradient-to-r from-background via-card to-background px-4 py-5 sm:px-8">
               <div className="flex flex-col gap-3.5 md:flex-row md:items-center md:justify-between md:gap-4">
                 <ScrollReveal y={14} delay={0.05} className="flex items-center gap-3">
-                  <motion.div
-                    whileHover={{ scale: 1.08, rotate: -4 }}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-card text-[#2E2396] shadow-xs ring-1 ring-border dark:text-indigo-400"
-                  >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-card text-brand-ink shadow-xs ring-1 ring-border">
                     <AppIcon name="photo_camera" className="text-base" />
-                  </motion.div>
+                  </div>
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-foreground">1. Ảnh / Ghi âm gốc</div>
                     <div className="text-xs text-muted-foreground">Hóa đơn, VietQR, Thoại &amp; Telegram</div>
                   </div>
                 </ScrollReveal>
 
-                <div className="relative hidden min-w-[56px] flex-1 items-center justify-center md:flex">
+                <div className="relative hidden min-w-[56px] flex-1 items-center justify-center overflow-hidden md:flex">
                   <svg className="h-3 w-full" viewBox="0 0 80 12" fill="none" aria-hidden="true">
                     <line
                       x1="2"
@@ -781,32 +752,30 @@ export function LandingPage({
                       y2="6"
                       stroke="currentColor"
                       strokeWidth="2"
-                      className="signal-flow-line text-[#2E2396] dark:text-indigo-400"
+                      className="signal-flow-line text-brand-ink"
                     />
                   </svg>
-                  <motion.span
-                    aria-hidden="true"
-                    animate={{ left: ['4%', '92%'], opacity: [0, 1, 1, 0] }}
-                    transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-                    className="absolute h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-[#4F46E5] shadow-[0_0_10px_#4F46E5]"
-                  />
+                  {!prefersReduced && (
+                    <motion.span
+                      aria-hidden="true"
+                      animate={{ transform: ['translateX(-32px)', 'translateX(32px)'], opacity: [0, 1, 1, 0] }}
+                      transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+                      className="absolute h-2 w-2 rounded-full bg-primary"
+                    />
+                  )}
                 </div>
 
                 <ScrollReveal y={14} delay={0.14} className="flex items-center gap-3">
-                  <motion.div
-                    animate={{ boxShadow: ['0 0 0 0 rgba(46,35,150,0.35)', '0 0 0 8px rgba(46,35,150,0)', '0 0 0 0 rgba(46,35,150,0)'] }}
-                    transition={{ duration: 2.4, repeat: Infinity }}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2E2396] text-white shadow-sm dark:bg-indigo-600"
-                  >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
                     <AppIcon name="psychology" className="text-base" />
-                  </motion.div>
+                  </div>
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-foreground">2. Gemini đọc &amp; hiểu ý</div>
                     <div className="text-xs text-muted-foreground">Nhặt tên hàng, ngày, số</div>
                   </div>
                 </ScrollReveal>
 
-                <div className="relative hidden min-w-[56px] flex-1 items-center justify-center md:flex">
+                <div className="relative hidden min-w-[56px] flex-1 items-center justify-center overflow-hidden md:flex">
                   <svg className="h-3 w-full" viewBox="0 0 80 12" fill="none" aria-hidden="true">
                     <line
                       x1="2"
@@ -815,25 +784,23 @@ export function LandingPage({
                       y2="6"
                       stroke="currentColor"
                       strokeWidth="2"
-                      className="signal-flow-line text-[#0B6E54] dark:text-emerald-400"
+                      className="signal-flow-line text-emerald-ink"
                     />
                   </svg>
-                  <motion.span
-                    aria-hidden="true"
-                    animate={{ left: ['4%', '92%'], opacity: [0, 1, 1, 0] }}
-                    transition={{ duration: 1.8, delay: 0.7, repeat: Infinity, ease: 'easeInOut' }}
-                    className="absolute h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-[#0B6E54] shadow-[0_0_10px_#0B6E54] dark:bg-emerald-400"
-                  />
+                  {!prefersReduced && (
+                    <motion.span
+                      aria-hidden="true"
+                      animate={{ transform: ['translateX(-32px)', 'translateX(32px)'], opacity: [0, 1, 1, 0] }}
+                      transition={{ duration: 1.8, delay: 0.7, repeat: Infinity, ease: 'easeInOut' }}
+                      className="absolute h-2 w-2 rounded-full bg-emerald-ink"
+                    />
+                  )}
                 </div>
 
                 <ScrollReveal y={14} delay={0.23} className="flex items-center gap-3">
-                  <motion.div
-                    animate={{ boxShadow: ['0 0 0 0 rgba(11,110,84,0.35)', '0 0 0 8px rgba(11,110,84,0)', '0 0 0 0 rgba(11,110,84,0)'] }}
-                    transition={{ duration: 2.4, delay: 0.9, repeat: Infinity }}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0B6E54] text-white shadow-sm dark:bg-emerald-600"
-                  >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-fill text-white shadow-sm">
                     <AppIcon name="shield" className="text-base" />
-                  </motion.div>
+                  </div>
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-foreground">3. Máy tính kiểm số</div>
                     <div className="text-xs text-muted-foreground">Đủ sổ S1a–S2e</div>
@@ -849,9 +816,9 @@ export function LandingPage({
                   Nghe hiểu giọng nói 3 miền và hóa đơn chụp vội
                 </h3>
                 <div className="mt-2.5">
-                  <Badge variant="outline" className="border-[#2E2396]/30 text-[#2E2396] dark:border-indigo-400/35 dark:text-indigo-300">
+                  <Badge variant="outline" className="border-brand-ink/30 text-brand-ink">
                     <AppIcon name="psychology" className="text-sm" />
-                    Khâu đọc hiểu — Google Gemini
+                    Khâu đọc hiểu bằng Google Gemini
                   </Badge>
                 </div>
 
@@ -863,7 +830,7 @@ export function LandingPage({
                     transition={{ duration: 0.45, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
                     className="flex items-start gap-3 py-3.5 first:pt-0"
                   >
-                    <AppIcon name="document_scanner" className="mt-0.5 shrink-0 text-base text-[#2E2396] dark:text-indigo-400" />
+                    <AppIcon name="document_scanner" className="mt-0.5 shrink-0 text-base text-brand-ink" />
                     <span>
                       Đọc được cả phiếu viết tay nghệch ngoạc, giấy in nhiệt mờ và ảnh chụp chuyển
                       khoản ngân hàng VietQR.
@@ -876,7 +843,7 @@ export function LandingPage({
                     transition={{ duration: 0.45, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
                     className="flex items-start gap-3 py-3.5"
                   >
-                    <AppIcon name="graphic_eq" className="mt-0.5 shrink-0 text-base text-[#2E2396] dark:text-indigo-400" />
+                    <AppIcon name="graphic_eq" className="mt-0.5 shrink-0 text-base text-brand-ink" />
                     <span>
                       Hiểu cách nói bình dân thường ngày ("tá lốc", "trăm rưỡi", "mới bán thiếu") để
                       xếp đúng cột doanh thu hay chi phí.
@@ -889,7 +856,7 @@ export function LandingPage({
                     transition={{ duration: 0.45, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
                     className="flex items-start gap-3 py-3.5 last:pb-0"
                   >
-                    <AppIcon name="verified" className="mt-0.5 shrink-0 text-base text-[#2E2396] dark:text-indigo-400" />
+                    <AppIcon name="verified" className="mt-0.5 shrink-0 text-base text-brand-ink" />
                     <span>
                       Gặp chỗ nào mực nhòe hoặc nghe chưa chắc là bôi vàng hỏi lại ngay, tuyệt đối
                       không tự đoán mò.
@@ -906,7 +873,7 @@ export function LandingPage({
                 <div className="mt-2.5">
                   <Badge variant="emerald">
                     <AppIcon name="shield" className="text-sm" />
-                    Khâu kiểm tra công thức — Python
+                    Khâu kiểm tra công thức trên Python
                   </Badge>
                 </div>
 
@@ -924,7 +891,7 @@ export function LandingPage({
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                         Nếu vừa chụp tờ bill sáng nay, chiều lại dán thêm ảnh chuyển khoản cùng số
-                        tiền trong vòng 3 ngày, Keiki hỏi bạn gộp làm một.
+                        tiền trong vòng 3 ngày, Keiki hỏi anh/chị gộp làm một.
                       </p>
                     </div>
                     <Badge variant="destructive" className="self-start shrink-0 font-mono sm:self-center">
@@ -979,12 +946,11 @@ export function LandingPage({
           </Card>
         </section>
 
-        {/* Section IV: Interactive Ledger Sheet Preview */}
+        {/* Section 4: Interactive Ledger Sheet Preview */}
         <section id="bo-so-ke-toan" className="mx-auto max-w-6xl px-4 pt-20 sm:px-6">
           <ScrollReveal y={24} className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl">
               <h2 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                <span className="mr-2 font-mono text-[#2E2396] dark:text-indigo-400">IV.</span>
                 Trọn bộ sổ kế toán &amp; Hồ sơ vay vốn
               </h2>
             </div>
@@ -1008,7 +974,7 @@ export function LandingPage({
                         <motion.span
                           layoutId="tt152-sheet-pill"
                           transition={{ type: 'spring', stiffness: 450, damping: 34 }}
-                          className="absolute inset-0 rounded-md bg-[#2E2396] dark:bg-indigo-600"
+                          className="absolute inset-0 rounded-md bg-primary"
                         />
                       )}
                       <span className="relative z-10">{spec.code}</span>
@@ -1020,7 +986,7 @@ export function LandingPage({
           </ScrollReveal>
 
           <ScrollReveal delay={0.08} y={24}>
-            <Card className="card-interactive min-w-0 gap-0 overflow-hidden border-[#2E2396]/15 py-0 shadow-md shadow-slate-900/5 dark:border-indigo-400/20">
+            <Card className="card-interactive min-w-0 gap-0 overflow-hidden border-brand-ink/15 py-0 shadow-md shadow-slate-900/5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-gradient-to-r from-background via-card to-background px-5 py-4">
               <div>
                 <h3 className="font-heading text-base font-bold text-foreground">
@@ -1028,9 +994,13 @@ export function LandingPage({
                 </h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">{selectedSheet.subtitle}</p>
               </div>
-              <Badge variant="outline" className="border-[#2E2396]/30 bg-card font-mono font-bold text-[#2E2396] dark:border-indigo-400/35 dark:text-indigo-300">
+              <Badge variant="outline" className="border-brand-ink/30 bg-card font-mono font-bold text-brand-ink">
                 {selectedSheet.code}
               </Badge>
+            </div>
+
+            <div className="flex items-center justify-end border-b border-border/60 bg-muted/25 px-4 py-1.5 text-[11px] font-medium text-muted-foreground sm:hidden">
+              <span>Vuốt ngang để xem hết các cột sổ →</span>
             </div>
 
             <AnimatePresence mode="wait">
@@ -1063,7 +1033,7 @@ export function LandingPage({
                         initial={{ opacity: 0, x: -10 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ duration: 0.28, delay: rIdx * 0.06, ease: [0.16, 1, 0.3, 1] }}
-                        className="border-b border-border/70 transition-colors hover:bg-[#2E2396]/[0.035] dark:hover:bg-indigo-500/10"
+                        className="border-b border-border/70 transition-colors hover:bg-primary/[0.04]"
                       >
                         {row.map((cell, cIdx) => {
                           const isLast = cIdx === row.length - 1;
@@ -1075,7 +1045,7 @@ export function LandingPage({
                                 isLast ? 'text-right font-mono font-extrabold tabular-nums' : ''
                               } ${
                                 cIdx === 0 ? 'font-mono text-muted-foreground' : 'text-foreground'
-                              } ${isPositive ? 'text-[#0B6E54] dark:text-emerald-400' : ''}`}
+                              } ${isPositive ? 'text-emerald-ink' : ''}`}
                             >
                               {cell}
                             </TableCell>
@@ -1090,7 +1060,7 @@ export function LandingPage({
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/40 px-5 py-3 text-xs text-muted-foreground">
               <span>{selectedSheet.summary}</span>
-              <span className="font-mono text-xs font-bold text-[#0B6E54] dark:text-emerald-400">
+              <span className="font-mono text-xs font-bold text-emerald-ink">
                 Định dạng .XLSX &amp; .ZIP chứng từ
               </span>
             </div>
@@ -1103,25 +1073,24 @@ export function LandingPage({
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
             <ScrollReveal y={24} className="min-w-0 space-y-4 lg:col-span-5">
               <h2 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                <span className="mr-2 font-mono text-[#2E2396] dark:text-indigo-400">V.</span>
-                Mở sổ kế toán riêng cho cửa hàng của bạn
+                Mở sổ kế toán riêng cho cửa hàng của anh/chị
               </h2>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 Đăng nhập nhanh bằng Google hoặc Số điện thoại. Sổ sách, ảnh hóa đơn và thuế của
-                quán nào đều được giữ riêng cho quán đó.
+                mỗi cửa hàng được giữ riêng biệt theo tài khoản.
               </p>
 
               <div className="space-y-2.5 pt-2 text-xs text-foreground">
                 <div className="flex items-center gap-2">
-                  <AppIcon name="qr_code_scanner" className="text-lg text-[#0B6E54] dark:text-emerald-400" />
+                  <AppIcon name="qr_code_scanner" className="text-lg text-emerald-ink" />
                   <span>Cài đặt nhanh trên điện thoại bằng mã QR để chụp hóa đơn tại quầy</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <AppIcon name="key" className="text-lg text-[#0B6E54] dark:text-emerald-400" />
+                  <AppIcon name="key" className="text-lg text-emerald-ink" />
                   <span>Tùy chọn kết nối Google Gemini API cá nhân hoặc dùng chế độ tích hợp</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <AppIcon name="send" className="text-lg text-[#0B6E54] dark:text-emerald-400" />
+                  <AppIcon name="send" className="text-lg text-emerald-ink" />
                   <span>Liên kết Telegram Bot để gửi ảnh bill, nhắn thoại và nhận báo cáo thu chi mỗi tối</span>
                 </div>
               </div>
@@ -1134,7 +1103,7 @@ export function LandingPage({
                   onClick={onOpenMobileModal}
                   className="h-9 text-xs font-bold"
                 >
-                  <AppIcon name="smartphone" className="text-base text-[#2E2396] dark:text-indigo-400" />
+                  <AppIcon name="smartphone" className="text-base text-brand-ink" />
                   Mở trên Điện thoại (QR)
                 </Button>
                 <Button
@@ -1142,7 +1111,7 @@ export function LandingPage({
                   variant="outline"
                   size="sm"
                   onClick={() => onNavigateLogin('login')}
-                  className="h-9 text-xs font-bold text-[#2E2396] dark:text-indigo-300"
+                  className="h-9 text-xs font-bold text-brand-ink"
                 >
                   <span>Mở màn hình Đăng nhập riêng</span>
                   <AppIcon name="open_in_new" className="text-base" />
@@ -1151,13 +1120,7 @@ export function LandingPage({
             </ScrollReveal>
 
             <ScrollReveal delay={0.1} y={26} className="relative min-w-0 lg:col-span-7">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none -inset-2 absolute rounded-3xl bg-gradient-to-br from-[#2E2396]/14 via-transparent to-[#0B6E54]/14 blur-xl"
-              />
-              <div className="relative">
-                <AuthPanel variant="embedded" onLoginSuccess={onLoginSuccess} />
-              </div>
+              <AuthPanel variant="embedded" onLoginSuccess={onLoginSuccess} />
             </ScrollReveal>
           </div>
         </section>
@@ -1167,7 +1130,7 @@ export function LandingPage({
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 text-xs text-muted-foreground sm:px-6">
             <div className="flex items-center gap-2 font-semibold text-foreground">
               <KeikiMark className="h-6 w-6" />
-              <span>Keiki — Sổ Kế Toán Tự Nhiên</span>
+              <span>Keiki. Sổ kế toán cho Hộ kinh doanh &amp; SME</span>
             </div>
             <p className="text-xs">{vi.legalFooter}</p>
           </div>

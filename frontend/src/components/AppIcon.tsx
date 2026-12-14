@@ -32,6 +32,7 @@ import {
   HelpCircle,
   Image as ImageIcon,
   Images,
+  Info,
   KeyRound,
   Landmark,
   Laptop,
@@ -53,6 +54,7 @@ import {
   Play,
   QrCode,
   ReceiptText,
+  RefreshCw,
   RotateCcw,
   ScanQrCode,
   ScanText,
@@ -76,7 +78,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-const ICON_MAP: Record<string, LucideIcon> = {
+const ICON_MAP = {
   account_balance: Landmark,
   account_balance_wallet: Wallet,
   add_a_photo: Camera,
@@ -110,6 +112,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   graphic_eq: AudioWaveform,
   help: HelpCircle,
   image: ImageIcon,
+  info: Info,
   key: KeyRound,
   link: Link2,
   lock: Lock,
@@ -137,6 +140,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   qr_code_scanner: ScanQrCode,
   receipt_long: ReceiptText,
   record_voice_over: AudioLines,
+  refresh: RefreshCw,
   replay: RotateCcw,
   restart_alt: RotateCcw,
   rule: FileCheck2,
@@ -155,10 +159,12 @@ const ICON_MAP: Record<string, LucideIcon> = {
   verified_user: ShieldCheck,
   volume_up: Volume2,
   warning: AlertTriangle,
-};
+} satisfies Record<string, LucideIcon>;
+
+export type IconName = keyof typeof ICON_MAP;
 
 interface AppIconProps {
-  name: string;
+  name: IconName;
   className?: string;
 }
 
@@ -171,7 +177,7 @@ export function AppIcon({ name, className }: AppIconProps) {
       aria-hidden={true}
       className={cn(
         'inline-block size-[1.125em] shrink-0 align-middle',
-        isSpinning && 'animate-spin',
+        isSpinning && 'animate-spin motion-reduce:animate-none',
         className,
       )}
     />

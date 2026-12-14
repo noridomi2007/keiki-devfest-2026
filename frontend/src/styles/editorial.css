@@ -40,62 +40,12 @@
     linear-gradient(to bottom, transparent 31px, rgba(148, 163, 184, 0.12) 32px);
 }
 
-.reveal-block {
-  opacity: 1;
-  transform: translateY(0);
-  transition:
-    opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.reveal-block.is-visible {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.surface-lift {
-  transition:
-    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
-}
-
-.surface-lift:hover {
-  transform: translateY(-2px);
-}
-
-@keyframes auditStepEnter {
-  0% {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 .audit-step-enter {
   animation: auditStepEnter 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@keyframes stampDrop {
-  0% {
-    opacity: 0;
-    transform: scale(1.22) rotate(-8deg);
-  }
-  70% {
-    opacity: 1;
-    transform: scale(0.97) rotate(-4deg);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) rotate(-5deg);
-  }
-}
-
 .stamp-drop {
-  animation: stampDrop 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: stampDrop 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes pulseRing {
@@ -124,12 +74,7 @@
   animation: signalDash 1.4s linear infinite;
 }
 
-/* Rich Dynamic Motion & Visual Depth Utilities */
-.dot-matrix-bg {
-  background-image: radial-gradient(rgba(46, 35, 150, 0.12) 1px, transparent 1px);
-  background-size: 22px 22px;
-}
-
+/* Glass and motion utilities */
 .glass-surface {
   background: rgba(255, 255, 255, 0.82);
   backdrop-filter: blur(16px) saturate(140%);
@@ -138,28 +83,6 @@
 
 .dark .glass-surface {
   background: rgba(18, 25, 43, 0.84);
-}
-
-@keyframes auroraDrift {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
-  }
-  33% {
-    transform: translate3d(28px, -18px, 0) scale(1.06) rotate(4deg);
-  }
-  66% {
-    transform: translate3d(-20px, 16px, 0) scale(0.96) rotate(-3deg);
-  }
-}
-
-.aurora-orb {
-  animation: auroraDrift 14s ease-in-out infinite;
-  will-change: transform;
-}
-
-.aurora-orb-delay {
-  animation: auroraDrift 18s ease-in-out -6s infinite;
-  will-change: transform;
 }
 
 @keyframes shimmerSweep {
@@ -193,7 +116,7 @@
 
 @keyframes scanBeam {
   0% {
-    top: -12%;
+    transform: translate3d(0, -120%, 0);
     opacity: 0;
   }
   15% {
@@ -203,13 +126,14 @@
     opacity: 0.9;
   }
   100% {
-    top: 108%;
+    transform: translate3d(0, 950%, 0);
     opacity: 0;
   }
 }
 
 .scan-beam {
   position: absolute;
+  top: 0;
   left: 0;
   right: 0;
   height: 36px;
@@ -276,38 +200,24 @@
     border-color 0.24s ease;
 }
 
-.card-interactive:hover {
-  transform: translateY(-3px);
-  box-shadow:
-    0 14px 30px -12px rgba(46, 35, 150, 0.16),
-    0 4px 12px -4px rgba(17, 22, 37, 0.08);
-}
-
-.dark .card-interactive:hover {
-  box-shadow:
-    0 16px 34px -12px rgba(0, 0, 0, 0.55),
-    0 4px 14px -4px rgba(79, 70, 229, 0.2);
-}
-
-@keyframes gradientShift {
-  0%, 100% {
-    background-position: 0% 50%;
+@media (hover: hover) and (pointer: fine) {
+  .card-interactive:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 14px 30px -12px rgba(46, 35, 150, 0.16),
+      0 4px 12px -4px rgba(17, 22, 37, 0.08);
   }
-  50% {
-    background-position: 100% 50%;
+
+  .dark .card-interactive:hover {
+    box-shadow:
+      0 16px 34px -12px rgba(0, 0, 0, 0.55),
+      0 4px 14px -4px rgba(79, 70, 229, 0.2);
   }
 }
 
-/* Solid editorial ink emphasis */
+/* Editorial utility surfaces & reduced motion */
 
 @media (prefers-reduced-motion: reduce) {
-  .reveal-block {
-    opacity: 1;
-    transform: none;
-    transition: none;
-  }
-  .surface-lift,
-  .surface-lift:hover,
   .card-interactive,
   .card-interactive:hover {
     transform: none;
@@ -317,8 +227,6 @@
   .stamp-drop,
   .audit-live-dot,
   .signal-flow-line,
-  .aurora-orb,
-  .aurora-orb-delay,
   .btn-shimmer::after,
   .scan-beam,
   .float-bob,

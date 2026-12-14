@@ -31,12 +31,14 @@ export function KeikiMark({ className = 'h-9 w-9', variant = 'default' }: KeikiM
       aria-hidden="true"
     >
       <rect
-        width="36"
-        height="36"
+        x={isMono ? 0 : 0.5}
+        y={isMono ? 0 : 0.5}
+        width={isMono ? 36 : 35}
+        height={isMono ? 36 : 35}
         rx="9"
         fill={containerFill}
-        stroke={isLight ? '#D5DCE8' : undefined}
-        strokeWidth={isLight ? 1 : undefined}
+        stroke={isLight ? '#D5DCE8' : isMono ? undefined : 'rgba(255,255,255,0.16)'}
+        strokeWidth={1}
       />
       {/* Upper vertical ledger spine */}
       <path d="M10 8H14.2V15.25L10 20.5V8Z" fill={emeraldFill} />
@@ -61,7 +63,7 @@ export function KeikiLogo({
 }: KeikiLogoProps) {
   const markVariant = variant === 'mono' ? 'mono' : 'default';
   const wordmarkColor = variant === 'dark' ? 'text-white' : 'text-foreground';
-  const badgeColor = variant === 'dark' ? 'text-indigo-200' : 'text-[#2E2396] dark:text-indigo-300';
+  const badgeColor = variant === 'dark' ? 'text-indigo-200' : 'text-brand-ink';
 
   return (
     <div className={`inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap ${className}`}>

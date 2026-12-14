@@ -21,9 +21,9 @@ interface AgentTimelineProps {
 const STEP_LABELS: Record<string, string> = {
   receive: '1. Tiếp nhận chứng từ',
   quality_check: '2. Kiểm tra độ nét & định dạng',
-  extract: '3. Google Gemini đọc đa phương thức',
+  extract: '3. Đọc chữ và giọng nói bằng Gemini',
   normalize: '4. Chuẩn hóa tiền tệ VND & phân loại thuế',
-  validate: '5. Kiểm toán tổng tiền, lịch sử giá & trùng chéo',
+  validate: '5. Kiểm tra phép tính, lịch sử giá & trùng chéo',
   decide: '6. Ra quyết định kế toán',
   save: '7. Ghi vào sổ kế toán bảo mật',
   done: '8. Hoàn tất',
@@ -48,19 +48,19 @@ export function AgentTimeline({
     <Card aria-live="polite" className="mt-5 gap-0 py-0">
       <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border bg-muted/60 px-5 py-3.5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <AppIcon name="auto_awesome" className="text-xl text-[#2E2396] dark:text-indigo-400" />
+          <AppIcon name="auto_awesome" className="text-xl text-brand-ink" />
           <div className="min-w-0">
             <CardTitle className="text-sm font-bold text-foreground">
               Tiến trình Trợ lý Kiểm toán Keiki
             </CardTitle>
             <p className="text-xs text-muted-foreground">
-              Gemini đọc hiểu đa phương thức • Python kiểm toán số học
+              Gemini đọc chứng từ và giọng nói • Python kiểm tra phép tính
             </p>
           </div>
         </div>
         {isRunning && (
-          <Badge variant="outline" className="border-[#2E2396]/30 text-[#2E2396] dark:border-indigo-400/35 dark:text-indigo-300">
-            <span className="audit-live-dot h-2 w-2 rounded-full bg-[#2E2396] dark:bg-indigo-400" />
+          <Badge variant="outline" className="border-brand-ink/30 text-brand-ink">
+            <span className="audit-live-dot h-2 w-2 rounded-full bg-primary" />
             Đang xử lý
           </Badge>
         )}
@@ -79,10 +79,10 @@ export function AgentTimeline({
                 : 'pending';
             const color =
               ev.status === 'ok'
-                ? 'text-[#0B6E54] dark:text-emerald-400'
+                ? 'text-emerald-ink'
                 : ev.status === 'warn' || ev.status === 'error'
-                ? 'text-[#B91C1C] dark:text-red-400'
-                : 'text-[#2E2396] dark:text-indigo-400';
+                ? 'text-crimson-ink'
+                : 'text-brand-ink';
 
             return (
               <li
@@ -134,7 +134,7 @@ export function AgentTimeline({
                   <p className="mt-1 text-base font-bold text-foreground">
                     {resultTransaction.counterparty || 'Giao dịch mới'}
                   </p>
-                  <p className="tabular-nums text-xl font-extrabold text-[#2E2396] dark:text-indigo-300">
+                  <p className="tabular-nums text-xl font-extrabold text-brand-ink">
                     {formatVnd(resultTransaction.amount_vnd)}
                   </p>
                 </div>
@@ -150,10 +150,10 @@ export function AgentTimeline({
               </div>
 
               {resultTransaction.clarification_question && (
-                <div className="rounded-xl bg-[#FEF08A]/55 p-3.5 text-sm text-foreground dark:border dark:border-amber-500/30 dark:bg-amber-950/45">
+                <div className="rounded-xl bg-highlight-surface p-3.5 text-sm text-foreground dark:border dark:border-amber-500/30">
                   <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
                     <p className="inline-flex items-start gap-2 font-medium leading-relaxed">
-                      <AppIcon name="chat" className="mt-0.5 shrink-0 text-base text-[#2E2396] dark:text-indigo-300" />
+                      <AppIcon name="chat" className="mt-0.5 shrink-0 text-base text-brand-ink" />
                       <span>
                         <strong>Keiki hỏi:</strong> {resultTransaction.clarification_question}
                       </span>
