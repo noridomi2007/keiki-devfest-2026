@@ -6,7 +6,7 @@ import json
 import os
 import re
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from fastapi import APIRouter, Depends
 
@@ -330,6 +330,10 @@ async def _tool_evaluate_tt152_and_loan(hid: str, month: str) -> tuple[AgentChat
     )
 
 
+def _escape_xml_tags(text: str) -> str:
+    return text.replace("<", "＜").replace(">", "＞")
+
+
 def _format_chat_history(history: list[dict[str, str]] | None) -> str:
     """Sanitize and bound recent chat turns to avoid prompt injection or oversized context."""
     if not history:
@@ -339,8 +343,8 @@ def _format_chat_history(history: list[dict[str, str]] | None) -> str:
         if not isinstance(item, dict):
             continue
         role_raw = str(item.get("role") or "").strip().lower()
-        role_label = "Chủ hộ" if role_raw == "user" else "Keiki Agent"
-        text = sanitize_prompt_input(str(item.get("text") or ""), max_len=280)
+        role_label = "Chủ hộ" if role_raw == "user" else "Keiki Agent (lịch sử trước)"
+        text = _escape_xml_tags(sanitize_prompt_input(str(item.get("text") or ""), max_len=280))
         if text:
             lines.append(f"- {role_label}: {text}")
     return "\n".join(lines)
@@ -413,6 +417,13 @@ async def run_agent_chat_for_household(
     month: str | None = None,
     history: list[dict[str, str]] | None = None,
 ) -> AgentChatResponse:
+    clean_msg = sanitize_prompt_input(message or "").strip()
+    if not clean_msg:
+        raise ApiError(
+            status_code=400,
+            code="EMPTY_MESSAGE",
+            message="Vui lòng nhập nội dung câu hỏi cho Trợ lý Keiki AI.",
+        )
     allowed, quota = repo.consume_ai_quota(hid, "chat")
     if not allowed:
         raise ApiError(
@@ -425,7 +436,6 @@ async def run_agent_chat_for_household(
             ),
         )
     month = (month or vn_month_iso())[:7]
-    clean_msg = sanitize_prompt_input(message or "").strip()
     norm = normalize_text(clean_msg)
     history_block = _format_chat_history(history)
 
@@ -518,7 +528,7 @@ async def run_agent_chat_for_household(
             prompt_parts = []
             if history_block:
                 prompt_parts.append(f"<conversation_history>\n{history_block}\n</conversation_history>")
-            prompt_parts.append(f"<user_question>{clean_msg}</user_question>")
+            prompt_parts.append(f"<user_question>{_escape_xml_tags(clean_msg)}</user_question>")
             prompt_parts.append(f"<tool_outputs>{json.dumps(tool_outputs, ensure_ascii=False)}</tool_outputs>")
             prompt = "\n\n".join(prompt_parts)
             resp, _model_used, _key_slot = await generate_content_with_failover(

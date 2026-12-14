@@ -28,24 +28,62 @@
   }
 }
 
-.mobile-preview-frame .notebook-ledger {
-  background-image:
-    linear-gradient(90deg, transparent 16px, rgba(185, 28, 28, 0.16) 16px, rgba(185, 28, 28, 0.16) 17px, transparent 17px),
-    linear-gradient(to bottom, transparent 31px, rgba(213, 220, 232, 0.55) 32px);
+.reveal-block {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.dark .mobile-preview-frame .notebook-ledger {
-  background-image:
-    linear-gradient(90deg, transparent 16px, rgba(248, 113, 113, 0.22) 16px, rgba(248, 113, 113, 0.22) 17px, transparent 17px),
-    linear-gradient(to bottom, transparent 31px, rgba(148, 163, 184, 0.12) 32px);
+.reveal-block.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.surface-lift {
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.surface-lift:hover {
+  transform: translateY(-2px);
+}
+
+@keyframes auditStepEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .audit-step-enter {
   animation: auditStepEnter 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes stampDropSubtle {
+  0% {
+    opacity: 0;
+    transform: scale(1.22) rotate(-8deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.97) rotate(-4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-5deg);
+  }
+}
+
 .stamp-drop {
-  animation: stampDrop 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: stampDropSubtle 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes pulseRing {

@@ -11,6 +11,37 @@ import type {
 
 import { getLocalMonthIso } from '../utils/money';
 
+export class HttpError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+  }
+}
+
+function extractApiErrorMessage(errBody: unknown, fallback: string): string {
+  if (!errBody || typeof errBody !== 'object') return fallback;
+  const obj = errBody as Record<string, unknown>;
+  const nested = obj.error as Record<string, unknown> | undefined;
+  if (nested && typeof nested.message === 'string' && nested.message.trim()) {
+    return nested.message;
+  }
+  const detail = obj.detail;
+  if (typeof detail === 'string' && detail.trim()) {
+    return detail;
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as Record<string, unknown> | string;
+    if (typeof first === 'string' && first.trim()) return first;
+    if (first && typeof first === 'object' && typeof first.msg === 'string') {
+      const loc = Array.isArray(first.loc) ? first.loc.filter((p) => p !== 'body').join('.') : '';
+      return loc ? `Dữ liệu chưa hợp lệ (${loc}): ${first.msg}` : first.msg;
+    }
+  }
+  return fallback;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const defaultHeaders: HeadersInit | undefined =
     typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : undefined;
@@ -29,18 +60,61 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     let msg = `Lỗi kết nối (${res.status})`;
     try {
       const errBody = await res.json();
-      if (errBody?.error?.message) {
-        msg = errBody.error.message;
-      }
+      msg = extractApiErrorMessage(errBody, msg);
     } catch {
       // ignore json parse error
     }
-    throw new Error(msg);
+    throw new HttpError(msg, res.status);
   }
   if (res.status === 204) {
     return undefined as T;
   }
   return (await res.json()) as T;
+}
+
+export async function downloadAuthorizedFile(url: string, fallbackFilename: string): Promise<void> {
+  const res = await fetch(url, { credentials: 'same-origin' });
+  if (!res.ok) {
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('keiki:unauthorized'));
+    }
+    let msg = `Không thể tải tệp (${res.status})`;
+    try {
+      const errBody = await res.json();
+      msg = extractApiErrorMessage(errBody, msg);
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new HttpError(msg, res.status);
+  }
+
+  let filename = fallbackFilename;
+  const disp = res.headers.get('content-disposition') || '';
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disp);
+  const plainMatch = /filename="?([^";]+)"?/i.exec(disp);
+  if (utf8Match?.[1]) {
+    try {
+      filename = decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      filename = utf8Match[1].trim();
+    }
+  } else if (plainMatch?.[1]) {
+    filename = plainMatch[1].trim();
+  }
+
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  }
 }
 
 export interface HouseholdLoginPayload {
@@ -62,6 +136,7 @@ export interface HouseholdRegisterPayload {
   name: string;
   tax_code?: string;
   address?: string;
+  otp_code?: string;
 }
 
 export const api = {
@@ -121,7 +196,7 @@ export const api = {
       }
     ),
 
-  updateApiKey: (gemini_api_key: string, gemini_model = 'gemini-2.5-flash') =>
+  updateApiKey: (gemini_api_key: string, gemini_model = 'gemini-3.5-flash-lite') =>
     requestJson<{ status: string; gemini_configured: boolean; message: string }>(
       '/api/settings/apikey',
       {
@@ -244,6 +319,15 @@ export const api = {
       {
         method: 'POST',
         body: JSON.stringify({ phone }),
+      }
+    ),
+
+  sendPhoneOtp: (phone: string, purpose: 'register' | 'reset' = 'register') =>
+    requestJson<{ status: string; channel: string; expires_in_seconds: number; message: string }>(
+      '/api/auth/otp/send',
+      {
+        method: 'POST',
+        body: JSON.stringify({ phone, purpose }),
       }
     ),
 

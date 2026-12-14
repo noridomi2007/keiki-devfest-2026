@@ -67,7 +67,7 @@ const SHEET_SPECS: SheetSpec[] = [
     subtitle: 'Chia sẵn tiền bán hàng theo đúng 5 nhóm ngành thuế suất GTGT + TNCN (1,5% – 10%).',
     columns: ['Ngày chứng từ', 'Diễn giải giao dịch', 'Nhóm ngành', 'Thuế suất', 'Thành tiền VND'],
     rows: [
-      ['12/11/2026', 'Bán lẻ tại quầy (20 tô mì Quảng + 12 trà đá)', 'Nhóm 2: Dịch vụ ăn uống', '4.5%', '+820.000 đ'],
+      ['12/11/2026', 'Bán lẻ tại quầy (20 tô mì Quảng + 12 trà đá)', 'Nhóm 3: Dịch vụ ăn uống', '4.5%', '+820.000 đ'],
       ['11/11/2026', 'Hợp đồng thiết kế in ấn (Chuyển khoản)', 'Nhóm 2: Dịch vụ không bao thầu NVL', '7.0%', '+4.200.000 đ'],
       ['10/11/2026', 'Xuất bán sỉ cà phê hạt đóng gói', 'Nhóm 1: Phân phối cung cấp hàng hóa', '1.5%', '+3.650.000 đ'],
     ],

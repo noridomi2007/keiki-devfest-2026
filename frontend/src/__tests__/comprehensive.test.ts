@@ -9,7 +9,13 @@ import { AppIcon, type IconName } from '../components/AppIcon';
 import { OdometerNumber } from '../components/OdometerNumber';
 import { formatToolName, formatWarningCode, vi as viLocale } from '../i18n/vi';
 import type { CategoryType, Item, TaxGroupType } from '../types/contract';
-import { currentMonthVietnam, formatDateVi, formatVnd, todayVietnamIso } from '../utils/money';
+import {
+  currentMonthVietnam,
+  formatDateVi,
+  formatVnd,
+  parseVndInput,
+  todayVietnamIso,
+} from '../utils/money';
 import {
   getActiveSpeakingId,
   isSpeakingVietnamese,
@@ -47,6 +53,24 @@ describe('money & Vietnam timezone formatting', () => {
     const utcRollover = new Date('2026-12-31T18:00:00Z'); // 01:00 Jan 1 2027 in VN
     expect(todayVietnamIso(utcRollover)).toBe('2027-01-01');
     expect(currentMonthVietnam(utcRollover)).toBe('2027-01');
+  });
+
+  it.each([
+    ['150000', 150000],
+    ['150000.00', 150000],
+    ['150000.5', 150001],
+    ['1.250.000', 1250000],
+    ['1.250.000,00', 1250000],
+    ['1,250,000', 1250000],
+    ['500', 500],
+    ['-500', -500],
+  ])('parseVndInput(%s) === %s without decimal inflation', (input, expected) => {
+    expect(parseVndInput(input)).toBe(expected);
+  });
+
+  it('returns NaN for invalid VND strings', () => {
+    expect(Number.isNaN(parseVndInput(''))).toBe(true);
+    expect(Number.isNaN(parseVndInput('abc'))).toBe(true);
   });
 });
 
@@ -144,6 +168,21 @@ describe('API client & Speech helpers', () => {
     );
     await expect(api.getSettingsStatus()).rejects.toThrow('Hết phiên');
     expect(events).toContain('keiki:unauthorized');
+  });
+
+  it('extracts FastAPI 422 validation detail messages cleanly', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            detail: [{ loc: ['body', 'amount_vnd'], msg: 'Input should be greater than 0' }],
+          }),
+          { status: 422, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
+    await expect(api.getSettingsStatus()).rejects.toThrow('amount_vnd');
   });
 
   it('falls back to Vietnamese OS speech and notifies listeners', async () => {

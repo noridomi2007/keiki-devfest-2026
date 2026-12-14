@@ -174,7 +174,10 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
     let lastStamp = performance.now();
     let cachedRect = container.getBoundingClientRect();
 
+    let contextLost = false;
+
     const resize = () => {
+      if (contextLost) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const rect = container.getBoundingClientRect();
       cachedRect = rect;
@@ -184,10 +187,14 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
         canvas.width = width;
         canvas.height = height;
         gl.viewport(0, 0, width, height);
+        if (pausedRef.current || !inViewport) {
+          drawFrame(performance.now());
+        }
       }
     };
 
     const drawFrame = (now: number) => {
+      if (contextLost) return;
       const dt = Math.min(0.05, Math.max(0, (now - lastStamp) / 1000));
       lastStamp = now;
 
@@ -258,8 +265,15 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null;
     resizeObserver?.observe(container);
+    const onContextLost = (ev: Event) => {
+      ev.preventDefault();
+      contextLost = true;
+      window.cancelAnimationFrame(rafId);
+      setSupported(false);
+    };
 
     observer.observe(container);
+    canvas.addEventListener('webglcontextlost', onContextLost, false);
     window.addEventListener('resize', resize);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     document.addEventListener('visibilitychange', onVisibility);
@@ -270,13 +284,16 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
       window.cancelAnimationFrame(rafId);
       observer.disconnect();
       resizeObserver?.disconnect();
+      canvas.removeEventListener('webglcontextlost', onContextLost);
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('visibilitychange', onVisibility);
-      gl.deleteBuffer(buffer);
-      gl.deleteProgram(program);
-      gl.deleteShader(vs);
-      gl.deleteShader(fs);
+      if (!contextLost) {
+        gl.deleteBuffer(buffer);
+        gl.deleteProgram(program);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+      }
     };
   }, []);
 
@@ -304,7 +321,7 @@ export function HeroShaderCanvas({ isDark = false }: { isDark?: boolean }) {
         className="pointer-events-auto absolute top-2.5 right-3 z-20 inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-card/90 px-2.5 py-1 text-xs font-semibold text-muted-foreground shadow-xs transition hover:border-brand-ink/40 hover:text-foreground sm:top-3 sm:right-4 sm:px-3"
       >
         <AppIcon name={paused ? 'play_arrow' : 'pause'} className="text-xs text-brand-ink" />
-        <span>{paused ? 'Chạy nền' : 'Dừng nền'}</span>
+        <span className="hidden sm:inline">{paused ? 'Chạy nền' : 'Dừng nền'}</span>
       </button>
     </div>
   );

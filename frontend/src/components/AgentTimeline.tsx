@@ -135,7 +135,12 @@ export function AgentTimeline({
                     {resultTransaction.counterparty || 'Giao dịch mới'}
                   </p>
                   <p className="tabular-nums text-xl font-extrabold text-brand-ink">
-                    {formatVnd(resultTransaction.amount_vnd)}
+                    {resultTransaction.amount_vnd === 1000 &&
+                    resultTransaction.warnings?.some(
+                      (w) => w.code === 'MISSING_FIELD' && w.message.includes('số tiền')
+                    )
+                      ? 'Chưa rõ số tiền'
+                      : formatVnd(resultTransaction.amount_vnd)}
                   </p>
                 </div>
 

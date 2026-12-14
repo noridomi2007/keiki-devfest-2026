@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from backend.app.core.config import settings
 from backend.app.core.errors import ApiError
-from backend.app.core.security import get_optional_session, require_session
+from backend.app.core.security import _has_valid_admin_token, get_optional_session, is_loopback_request, require_session
 from backend.app.repositories.memory import repo
 from backend.app.services.realtime import realtime_hub
 from backend.app.services.telegram_bot import telegram_bot_service
@@ -173,7 +173,7 @@ async def telegram_connect_action(
             link_code = repo.create_telegram_link_code(household_id=hid, owner=owner, ttl_seconds=600)
             notice = "Đã tạo mã liên kết mới (có hiệu lực trong 10 phút)."
         else:
-            notice = "Máy chủ chưa cấu hình TELEGRAM_BOT_TOKEN. Vui lòng thiết lập token bot trong backend/.env để tạo mã liên kết."
+            notice = "Máy chủ chưa cấu hình TELEGRAM_BOT_TOKEN. Vui lòng thiết lập biến môi trường bot trên máy chủ để tạo mã liên kết."
     elif action == "unlink":
         removed = repo.delete_telegram_link_by_household(hid)
         if removed:
@@ -289,6 +289,19 @@ async def toggle_telegram_daily_summary(
     }
 
 
+@router.post("/daily-summary/dispatch")
+async def dispatch_telegram_daily_summaries(request: Request) -> dict[str, object]:
+    """Protected endpoint for Google Cloud Scheduler to trigger 21:00 VN daily summaries once across multi-instance Cloud Run."""
+    if not _has_valid_admin_token(request):
+        raise ApiError(
+            status_code=403,
+            code="FORBIDDEN_ADMIN_REQUIRED",
+            message="Yêu cầu X-Admin-Token hợp lệ để kích hoạt tác vụ tổng kết định kỳ.",
+        )
+    sent = await telegram_bot_service.run_daily_summaries_if_due()
+    return {"status": "ok", "sent_count": sent}
+
+
 @router.post("/webhook")
 async def telegram_webhook(request: Request) -> dict[str, object]:
     """Optional Telegram Webhook receiver for Cloud Run / HTTPS deployments."""
@@ -301,14 +314,21 @@ async def telegram_webhook(request: Request) -> dict[str, object]:
                 code="INVALID_TELEGRAM_WEBHOOK_SECRET",
                 message="Xác thực webhook Telegram không hợp lệ.",
             )
-    elif settings.is_cloud_run:
+    elif settings.is_cloud_run or not is_loopback_request(request):
         raise ApiError(
             status_code=503,
             code="TELEGRAM_WEBHOOK_SECRET_REQUIRED",
-            message="Cần cấu hình TELEGRAM_WEBHOOK_SECRET trên môi trường Production.",
+            message="Cần cấu hình TELEGRAM_WEBHOOK_SECRET để xác thực webhook Telegram.",
         )
 
-    update = await request.json()
+    try:
+        update = await request.json()
+    except Exception as exc:
+        raise ApiError(
+            status_code=400,
+            code="INVALID_WEBHOOK_JSON",
+            message="Dữ liệu JSON webhook Telegram không hợp lệ.",
+        ) from exc
     if isinstance(update, dict):
         await telegram_bot_service.handle_update(update)
     return {"ok": True}

@@ -51,7 +51,8 @@ def decide_and_question(
         )
 
     has_blocking_warning = any(w.severity in ("high", "medium") for w in all_warnings)
-    question = ext.clarification_question
+    raw_q = (ext.clarification_question or "").strip()
+    question = None if raw_q.lower() in {"", "none", "null", "không", "không có", "khong", "khong co", "n/a"} else raw_q
 
     if not has_blocking_warning and not question:
         return "recorded", all_warnings, None
@@ -60,11 +61,16 @@ def decide_and_question(
     if not question:
         codes = {w.code for w in all_warnings}
         amount_fmt = f"{(ext.amount_vnd or 0):,}".replace(",", ".")
-        if "CROSS_DUPLICATE" in codes:
+        if "MISSING_FIELD" in codes:
             question = (
-                f"Cô/chú ơi, chứng từ {amount_fmt} đ này trùng khớp với giao dịch của "
-                f"'{ext.counterparty or 'đối tác cùng ngày'}' đã có trong sổ. "
-                f"Cô/chú muốn gộp ảnh chuyển khoản này vào hóa đơn gốc để tránh cộng sổ 2 lần không ạ?"
+                f"Cô/chú ơi, chứng từ còn thiếu thông tin quan trọng ({', '.join(missing or ['số tiền/ngày'])}). "
+                f"Cô/chú vui lòng bổ sung và xác nhận giúp Keiki trước khi ghi sổ nhé!"
+            )
+        elif "CROSS_DUPLICATE" in codes:
+            dup_msg = next((w.message for w in all_warnings if w.code == "CROSS_DUPLICATE"), "")
+            question = (
+                f"Cô/chú ơi, {dup_msg} "
+                f"Cô/chú muốn gộp 2 chứng từ này làm một để tránh cộng sổ 2 lần không ạ?"
             )
         elif "DUPLICATE" in codes:
             question = (

@@ -377,7 +377,141 @@ async def test_process_document_and_audit_guardrails():
     clean_ext = normalize_extraction(ext_bad_total, date(2026, 12, 9))
     assert clean_ext.items[0].unit == "kg"
 
-    tax_w = await lookup_tax_code_warning(ExtractionResult(tax_code="0409999999"), repo)
-    assert tax_w and tax_w[0].code == "TAX_CODE_NOT_FOUND"
+    # Valid 10-digit MST outside small local seed must not false-alarm; malformed or suspended MST must warn
+    assert await lookup_tax_code_warning(ExtractionResult(tax_code="0409999999"), repo) == []
+    tax_bad = await lookup_tax_code_warning(ExtractionResult(tax_code="040999"), repo)
+    assert tax_bad and tax_bad[0].code == "TAX_CODE_NOT_FOUND"
+    tax_susp = await lookup_tax_code_warning(ExtractionResult(tax_code="0401999000"), repo)
+    assert tax_susp and tax_susp[0].code == "TAX_CODE_NOT_FOUND"
     decision, _, _ = decide_and_question(ext_bad_total, tot_w)
     assert decision == "needs_review"
+
+
+def test_normalize_vietnamese_shorthand_decimal_and_compound_words():
+    assert parse_vnd_amount("1.500k") == 1_500_000
+    assert parse_vnd_amount("150000.00") == 150_000
+    assert parse_vnd_amount("1.250.000,00") == 1_250_000
+    assert parse_vnd_amount("một triệu năm trăm ngàn") == 1_500_000
+    assert parse_vnd_amount("bảy trăm năm mươi nghìn") == 750_000
+    assert parse_vnd_amount("năm mươi nghìn") == 50_000
+    assert parse_vnd_amount("Bán 35k 10 tô") == 35_000
+    assert parse_vnd_amount("Mua 2 chai tương ớt 25k") == 25_000
+    assert parse_vnd_amount(True) is None
+    assert normalize_date("Khoảng chừng 05/11/2026", date(2026, 12, 9)) == "2026-11-05"
+
+    missing_date_ext = normalize_extraction(
+        ExtractionResult(date=None, type="expense", amount_vnd=120_000, counterparty="NCC"),
+        date(2026, 12, 9),
+    )
+    assert missing_date_ext.date is None
+    assert missing_date_ext.confidence.date == 0.0
+    dec, warns, _q = decide_and_question(missing_date_ext, [])
+    assert dec == "needs_review"
+    assert any(w.code == "MISSING_FIELD" for w in warns)
+
+
+def test_voice_fallback_direction_decimals_and_explicit_total():
+    ref = "2026-12-09"
+
+    e1 = _parse_vietnamese_transcript("Nhập 10 gói bánh tráng 500k", ref)
+    assert e1.type == "expense"
+    assert e1.amount_vnd == 500_000
+
+    e2 = _parse_vietnamese_transcript("Mua bàn ghế 3 triệu", ref)
+    assert e2.type == "expense"
+    assert e2.amount_vnd == 3_000_000
+
+    e3 = _parse_vietnamese_transcript("Nhập 1.5kg cà phê 180k/kg", ref)
+    assert e3.type == "expense"
+    assert e3.amount_vnd == 270_000
+
+    e4 = _parse_vietnamese_transcript("Nhập 5kg cà phê 180k/kg tổng 900k", ref)
+    assert e4.type == "expense"
+    assert e4.amount_vnd == 900_000
+
+    e5 = _parse_vietnamese_transcript("Chuyển khoản VietQR tiền điện 1.250.000", ref)
+    assert e5.payment_method == "transfer"
+    assert e5.amount_vnd == 1_250_000
+
+
+def test_category_tt152_classification_and_rent_vs_tax():
+    cat_fnb, grp_fnb = classify_category_and_tax(
+        ExtractionResult(type="revenue", counterparty="Bán 20 tô mì Quảng", amount_vnd=700_000)
+    )
+    assert cat_fnb == "an_uong"
+    assert grp_fnb == "san_xuat_van_tai_an_uong"
+
+    cat_rent_rev, grp_rent_rev = classify_category_and_tax(
+        ExtractionResult(type="revenue", counterparty="Thu tiền cho thuê phòng trọ", amount_vnd=5_000_000)
+    )
+    assert cat_rent_rev == "dich_vu"
+    assert grp_rent_rev == "cho_thue_tai_san"
+
+    cat_rent_exp, grp_rent_exp = classify_category_and_tax(
+        ExtractionResult(type="expense", category="nhap_hang", counterparty="Tiền thuê mặt bằng tháng 12")
+    )
+    assert cat_rent_exp == "chi_phi_van_hanh"
+    assert grp_rent_exp == "khong_tinh_thue"
+
+    cat_tax_exp, _ = classify_category_and_tax(
+        ExtractionResult(type="expense", category="nhap_hang", counterparty="Nộp thuế môn bài")
+    )
+    assert cat_tax_exp == "thue_phi"
+
+    cat_evn, _ = classify_category_and_tax(
+        ExtractionResult(type="expense", category="nhap_hang", counterparty="Tiền điện EVN tháng 11")
+    )
+    assert cat_evn == "chi_phi_van_hanh"
+
+
+@pytest.mark.asyncio
+async def test_item_unit_coercion_vat_validation_report_fallback_and_failover_cap():
+    from agent.client import MAX_FAILOVER_ATTEMPTS
+    from agent.report import summarize_report
+
+    assert MAX_FAILOVER_ATTEMPTS >= 10
+    it = Item(name="Bia lon", unit="null", quantity=1, unit_price_vnd=15_000, line_total_vnd=15_000)
+    assert it.unit == "Đơn vị"
+
+    # Exact 10% VAT difference -> info (not blocking)
+    vat_w = validate_totals(
+        ExtractionResult(
+            amount_vnd=1_100_000,
+            items=[Item(name="Cà phê", unit="kg", quantity=5, unit_price_vnd=200_000, line_total_vnd=1_000_000)],
+        )
+    )
+    assert len(vat_w) == 1 and vat_w[0].severity == "info"
+
+    # Per-line qty * unit_price != line_total -> high severity warning
+    line_w = validate_totals(
+        ExtractionResult(
+            amount_vnd=500_000,
+            items=[Item(name="Cà phê", unit="kg", quantity=5, unit_price_vnd=180_000, line_total_vnd=500_000)],
+        )
+    )
+    assert any(w.code == "TOTAL_MISMATCH" and w.severity == "high" for w in line_w)
+
+    empty_summary = await summarize_report(
+        {
+            "period": {"from": "2026-12-01", "to": "2026-12-31"},
+            "totals": {"revenue_vnd": 0, "expense_vnd": 0, "profit_vnd": 0, "estimated_tax_vnd": 0},
+            "loan_readiness": {"verified_ratio_pct": 0.0, "total_recorded_count": 0},
+            "pending_review": 0,
+        }
+    )
+    assert "chưa có bút toán" in empty_summary.lower()
+
+    loss_summary = await summarize_report(
+        {
+            "period": {"from": "2026-12-01", "to": "2026-12-31"},
+            "totals": {
+                "revenue_vnd": 2_000_000,
+                "expense_vnd": 3_500_000,
+                "profit_vnd": -1_500_000,
+                "estimated_tax_vnd": 30_000,
+            },
+            "loan_readiness": {"verified_ratio_pct": 40.0, "total_recorded_count": 5},
+            "pending_review": 1,
+        }
+    )
+    assert "lỗ tạm tính" in loss_summary.lower()

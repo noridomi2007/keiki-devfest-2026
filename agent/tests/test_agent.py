@@ -23,6 +23,12 @@ def test_parse_vnd_amount_vietnamese_formats():
     assert parse_vnd_amount("tám trăm ngàn") == 800_000
     assert parse_vnd_amount("hai củ rưỡi") == 2_500_000
     assert parse_vnd_amount("sáu xị") == 600_000
+    # Disambiguate physical quantity units (chai/lít/chục) from currency units
+    assert parse_vnd_amount("Bán 2 chai nước ngọt 30k") == 30_000
+    assert parse_vnd_amount("Mua 5 lít dầu ăn 250 ngàn") == 250_000
+    assert parse_vnd_amount("Mua 3 chục trứng gà 90 ngàn") == 90_000
+    assert parse_vnd_amount("Bán 2 chai nước suối 20.000đ") == 20_000
+    assert parse_vnd_amount("Mua 2 chai bia") is None
 
 
 def test_normalize_date_vietnamese():
@@ -129,6 +135,12 @@ async def test_tax_code_and_category():
     w = await lookup_tax_code_warning(ext_suspended, repo)
     assert len(w) == 1
     assert w[0].code == "TAX_CODE_NOT_FOUND"
+
+    # Real valid 10-digit & 13-digit Vietnam tax codes not in demo file MUST NOT trigger false warnings
+    assert await lookup_tax_code_warning(ExtractionResult(tax_code="0100109106"), repo) == []
+    assert await lookup_tax_code_warning(ExtractionResult(tax_code="0316889912-001"), repo) == []
+    # Malformed tax code still triggers warning
+    assert len(await lookup_tax_code_warning(ExtractionResult(tax_code="12345"), repo)) == 1
 
     ext_rev = ExtractionResult(type="revenue", transcript="Sáng ni bán 20 tô mì Quảng")
     cat, tax_grp = classify_category_and_tax(ext_rev)

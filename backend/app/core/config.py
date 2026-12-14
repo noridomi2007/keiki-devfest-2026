@@ -136,7 +136,14 @@ class AppConfig(BaseModel):
         o.strip()
         for o in os.environ.get(
             "ALLOWED_ORIGINS",
-            "https://keiki-app-303049082320.asia-southeast1.run.app,http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173",
+            "https://keiki-app-303049082320.asia-southeast1.run.app"
+            if bool(
+                os.environ.get("K_SERVICE", "").strip()
+                or os.environ.get("CLOUD_RUN_JOB", "").strip()
+                or os.environ.get("KUBERNETES_SERVICE_HOST", "").strip()
+                or os.environ.get("APP_ENV", "").strip().lower() == "production"
+            )
+            else "https://keiki-app-303049082320.asia-southeast1.run.app,http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173",
         ).split(",")
         if o.strip()
     ]
@@ -146,3 +153,19 @@ class AppConfig(BaseModel):
 
 settings = AppConfig()
 settings.storage_dir.mkdir(parents=True, exist_ok=True)
+
+
+def validate_production_config() -> None:
+    """Fail fast on Cloud Run / production startup if critical secrets are missing."""
+    if not settings.is_cloud_run:
+        return
+    env_sec = os.environ.get("SESSION_SECRET", "").strip()
+    if not env_sec or len(env_sec) < 32:
+        raise RuntimeError(
+            "SESSION_SECRET environment variable must be set (at least 32 characters) "
+            "when running in production / Cloud Run to prevent cross-instance 401 session errors."
+        )
+    if any(orig == "*" for orig in settings.allowed_origins):
+        raise RuntimeError(
+            "ALLOWED_ORIGINS must not contain wildcard '*' when allow_credentials=True in production."
+        )

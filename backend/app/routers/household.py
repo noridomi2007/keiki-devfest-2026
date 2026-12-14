@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
@@ -74,6 +75,7 @@ async def restore_household_backup(
     session: dict[str, Any] = Depends(require_session),
 ) -> dict[str, object]:
     """Restore transactions, period locks, and safe profile fields from a previously exported JSON backup."""
+    from datetime import date as _date
     import re
 
     hid = str(session.get("hid", ""))
@@ -82,13 +84,88 @@ async def restore_household_backup(
         raise ApiError(status_code=401, code="UNAUTHORIZED", message="Phiên đăng nhập không hợp lệ.")
 
     restored_txs = 0
+    skipped_conflicts = 0
+    skipped_locked = 0
     for raw_tx in payload.transactions:
         if not isinstance(raw_tx, dict):
             continue
-        tx_copy = dict(raw_tx)
-        tx_copy["household_id"] = hid
-        if not tx_copy.get("id") or not re.match(r"^[a-zA-Z0-9_\-]{1,80}$", str(tx_copy["id"])):
+        raw_id = str(raw_tx.get("id") or "").strip()
+        if not raw_id or not re.match(r"^[a-zA-Z0-9_\-]{1,80}$", raw_id):
             continue
+
+        # CRITICAL TENANT ISOLATION: Never overwrite a transaction belonging to another household
+        existing_tx = repo.get_transaction(raw_id)
+        if existing_tx is not None and existing_tx.household_id != hid:
+            skipped_conflicts += 1
+            continue
+
+        # Validate strict ISO calendar date (blocks Zip-Slip via t.date and invalid dates)
+        raw_date = str(raw_tx.get("date") or "").strip()
+        if not re.match(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$", raw_date):
+            continue
+        try:
+            _date.fromisoformat(raw_date)
+        except ValueError:
+            continue
+
+        # Prevent bypassing already-locked accounting periods via backup restore
+        if repo.is_period_locked(hid, raw_date):
+            skipped_locked += 1
+            continue
+
+        tx_copy = dict(raw_tx)
+        tx_copy["id"] = raw_id
+        tx_copy["household_id"] = hid
+        tx_copy["date"] = raw_date
+
+        # Enforce amount upper bound
+        try:
+            amt_int = int(tx_copy.get("amount_vnd") or 0)
+        except (TypeError, ValueError):
+            continue
+        if amt_int <= 0 or amt_int > 100_000_000_000:
+            continue
+        tx_copy["amount_vnd"] = amt_int
+
+        # Strip foreign document references not owned by this household
+        raw_doc_id = tx_copy.get("document_id")
+        if raw_doc_id:
+            doc_obj = repo.get_document(str(raw_doc_id))
+            if not doc_obj or doc_obj.household_id != hid:
+                tx_copy["document_id"] = None
+        if isinstance(tx_copy.get("linked_document_ids"), list):
+            safe_links: list[str] = []
+            for lid in tx_copy["linked_document_ids"][:20]:
+                doc_obj = repo.get_document(str(lid))
+                if doc_obj and doc_obj.household_id == hid:
+                    safe_links.append(str(lid))
+            tx_copy["linked_document_ids"] = safe_links
+
+        # Sanitize free-text fields against indirect prompt injection
+        if tx_copy.get("counterparty") is not None:
+            tx_copy["counterparty"] = sanitize_prompt_input(str(tx_copy["counterparty"]), max_len=160) or None
+        if tx_copy.get("transcript") is not None:
+            tx_copy["transcript"] = sanitize_prompt_input(str(tx_copy["transcript"]), max_len=500) or None
+        if tx_copy.get("clarification_question") is not None:
+            tx_copy["clarification_question"] = (
+                sanitize_prompt_input(str(tx_copy["clarification_question"]), max_len=300) or None
+            )
+        if isinstance(tx_copy.get("items"), list):
+            clean_items: list[dict[str, Any]] = []
+            for it in tx_copy["items"][:100]:
+                if not isinstance(it, dict):
+                    continue
+                it_copy = dict(it)
+                it_copy["name"] = sanitize_prompt_input(str(it_copy.get("name") or ""), max_len=120) or "Hàng hóa"
+                if it_copy.get("unit") is not None:
+                    it_copy["unit"] = sanitize_prompt_input(str(it_copy["unit"]), max_len=40) or "Đơn vị"
+                clean_items.append(it_copy)
+            tx_copy["items"] = clean_items
+
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        tx_copy.setdefault("created_at", now_iso)
+        tx_copy.setdefault("updated_at", now_iso)
+
         try:
             tx = Transaction.model_validate(tx_copy)
         except Exception:
@@ -97,7 +174,7 @@ async def restore_household_backup(
         restored_txs += 1
 
     restored_locks = 0
-    for raw_key, lock_val in payload.locked_periods.items():
+    for raw_key, lock_val in list(payload.locked_periods.items())[:240]:
         if not isinstance(lock_val, dict):
             continue
         candidate_month = str(lock_val.get("month") or "").strip()
@@ -143,11 +220,15 @@ async def restore_household_backup(
             {"source": "web", "action": "restored_backup", "counterparty": f"Khôi phục {restored_txs} bút toán"},
         )
 
+    hh_out = dict(repo.get_household(hid) or {})
+    hh_out.pop("token_version", None)
     return {
         "status": "ok",
         "restored_transactions": restored_txs,
         "restored_locks": restored_locks,
-        "household": repo.get_household(hid),
+        "skipped_conflicts": skipped_conflicts,
+        "skipped_locked": skipped_locked,
+        "household": hh_out,
         "message": f"Đã khôi phục {restored_txs} bút toán và {restored_locks} kỳ khóa sổ từ bản sao lưu JSON.",
     }
 

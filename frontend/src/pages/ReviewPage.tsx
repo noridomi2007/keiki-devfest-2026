@@ -9,7 +9,7 @@ import { api } from '../api/endpoints';
 import { LineItemsEditor } from '../components/LineItemsEditor';
 import { formatWarningCode, vi } from '../i18n/vi';
 import type { Item, Transaction } from '../types/contract';
-import { formatDateVi, formatVnd } from '../utils/money';
+import { formatDateVi, formatVnd, parseVndInput } from '../utils/money';
 import { toggleSpeakVietnamese, useSpeakingId } from '../utils/speech';
 import { AppIcon } from '@/components/AppIcon';
 
@@ -56,18 +56,26 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
     }
   };
 
+  const isMissingAmountTx = (tx: Transaction) =>
+    tx.amount_vnd === 1000 &&
+    tx.warnings.some((w) => w.code === 'MISSING_FIELD' && w.message.includes('số tiền'));
+
   const startEdit = (tx: Transaction) => {
     setEditingId(tx.id);
-    setEditAmount(String(tx.amount_vnd));
+    setEditAmount(isMissingAmountTx(tx) ? '' : String(tx.amount_vnd));
     setEditCounterparty(tx.counterparty || '');
     setEditItems(tx.items ? tx.items.map((it) => ({ ...it })) : []);
   };
 
   const saveEditAndConfirm = async (txId: string) => {
-    setBusyId(txId);
     setReviewError(null);
+    const amt = parseVndInput(editAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setReviewError('Vui lòng nhập số tiền dương hợp lệ lớn hơn 0 đ trước khi lưu và ghi sổ.');
+      return;
+    }
+    setBusyId(txId);
     try {
-      const amt = parseInt(editAmount.replace(/[^\d]/g, ''), 10);
       const cleanedItems = editItems
         .filter((it) => it.name.trim().length > 0 && Number(it.quantity) > 0)
         .map((it) => {
@@ -82,8 +90,8 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
           };
         });
       await api.patchTransaction(txId, {
-        amount_vnd: amt > 0 ? amt : undefined,
-        counterparty: editCounterparty.trim() || undefined,
+        amount_vnd: amt,
+        counterparty: editCounterparty.trim() ? editCounterparty.trim() : null,
         items: cleanedItems,
       });
       await api.confirmTransaction(txId, false);
@@ -334,6 +342,8 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                         <Input
                           id={amountInputId}
                           type="number"
+                          min={1}
+                          step={1}
                           value={editAmount}
                           onChange={(e) => setEditAmount(e.target.value)}
                           className="mt-1 bg-card font-mono text-base font-bold text-brand-ink"
@@ -350,6 +360,7 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                           type="button"
                           variant="emerald"
                           size="sm"
+                          disabled={busyId === tx.id}
                           onClick={() => saveEditAndConfirm(tx.id)}
                         >
                           Lưu sửa đổi &amp; Ghi vào sổ
@@ -358,6 +369,7 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                           type="button"
                           variant="outline"
                           size="sm"
+                          disabled={busyId === tx.id}
                           onClick={() => setEditingId(null)}
                         >
                           Hủy
@@ -382,7 +394,7 @@ export function ReviewPage({ allTransactions, onUpdated }: ReviewPageProps) {
                         <span className="text-xs text-muted-foreground">Tổng số tiền đọc được:</span>
                         <div>
                           <span className="mt-0.5 inline-block rounded bg-highlight-surface px-2 py-0.5 font-mono text-base font-extrabold text-crimson-ink tabular-nums">
-                            {formatVnd(tx.amount_vnd)}
+                            {isMissingAmountTx(tx) ? 'Chưa rõ số tiền' : formatVnd(tx.amount_vnd)}
                           </span>
                         </div>
                       </div>

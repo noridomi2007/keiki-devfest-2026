@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 let currentAudio: HTMLAudioElement | null = null;
+let currentCancelResolver: (() => void) | null = null;
 let activeSpeakingId: string | null = null;
 let playbackSeq = 0;
 
@@ -50,12 +51,40 @@ export function stopSpeakingVietnamese(): void {
     currentAudio.src = '';
     currentAudio = null;
   }
+  if (currentCancelResolver) {
+    const cancel = currentCancelResolver;
+    currentCancelResolver = null;
+    cancel();
+  }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
   if (activeSpeakingId !== null) {
     notifyListeners(null);
   }
+}
+
+async function resolveVietnameseVoice(): Promise<SpeechSynthesisVoice | undefined> {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
+  const synth = window.speechSynthesis;
+  const findVi = () => synth.getVoices().find((v) => v.lang.toLowerCase().startsWith('vi'));
+  const immediate = findVi();
+  if (immediate || synth.getVoices().length > 0) return immediate;
+  if (typeof synth.addEventListener !== 'function') return undefined;
+
+  return new Promise<SpeechSynthesisVoice | undefined>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      synth.removeEventListener('voiceschanged', onChanged);
+      window.clearTimeout(timer);
+      resolve(findVi());
+    };
+    const onChanged = () => finish();
+    const timer = window.setTimeout(finish, 350);
+    synth.addEventListener('voiceschanged', onChanged);
+  });
 }
 
 export async function speakVietnamese(text: string, controlId = 'global'): Promise<void> {
@@ -69,12 +98,22 @@ export async function speakVietnamese(text: string, controlId = 'global'): Promi
   // Single-stream MP3 request inside user gesture tick — avoids iOS Safari multi-chunk autoplay blocks
   const url = `/api/tts?text=${encodeURIComponent(cleaned)}`;
   const playedOk = await new Promise<boolean>((resolve) => {
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (currentCancelResolver === onCancel) currentCancelResolver = null;
+      resolve(ok);
+    };
+    const onCancel = () => done(false);
+    currentCancelResolver = onCancel;
+
     const audio = new Audio(url);
     currentAudio = audio;
     audio.playbackRate = 1.0;
-    audio.onended = () => resolve(true);
-    audio.onerror = () => resolve(false);
-    audio.play().catch(() => resolve(false));
+    audio.onended = () => done(true);
+    audio.onerror = () => done(false);
+    audio.play().catch(() => done(false));
   });
 
   if (seq !== playbackSeq) return;
@@ -82,15 +121,25 @@ export async function speakVietnamese(text: string, controlId = 'global'): Promi
 
   // Fallback ONLY if native Vietnamese voice ('vi') is installed on OS — never use English voice!
   if (!playedOk && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    const voices = window.speechSynthesis.getVoices();
-    const viVoice = voices.find((v) => v.lang.toLowerCase().startsWith('vi'));
+    const viVoice = await resolveVietnameseVoice();
+    if (seq !== playbackSeq) return;
     if (viVoice) {
       await new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          if (currentCancelResolver === onCancel) currentCancelResolver = null;
+          resolve();
+        };
+        const onCancel = () => done();
+        currentCancelResolver = onCancel;
+
         const u = new SpeechSynthesisUtterance(cleaned);
         u.voice = viVoice;
         u.lang = 'vi-VN';
-        u.onend = () => resolve();
-        u.onerror = () => resolve();
+        u.onend = () => done();
+        u.onerror = () => done();
         window.speechSynthesis.speak(u);
       });
     }

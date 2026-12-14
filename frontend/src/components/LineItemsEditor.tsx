@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AppIcon } from '@/components/AppIcon';
@@ -40,6 +40,13 @@ export function LineItemsEditor({
   invoiceAmountVnd,
 }: LineItemsEditorProps) {
   const baseId = useId();
+  const [qtyDrafts, setQtyDrafts] = useState<Record<number, string>>({});
+  const [priceDrafts, setPriceDrafts] = useState<Record<number, string>>({});
+
+  useEffect(() => {
+    setQtyDrafts({});
+    setPriceDrafts({});
+  }, [items.length]);
   const totalSum = items.reduce((acc, it) => acc + (Number(it.line_total_vnd) || 0), 0);
   const hasMismatch =
     items.length > 0 &&
@@ -52,10 +59,11 @@ export function LineItemsEditor({
     const next = items.map((it, i) => {
       if (i !== idx) return it;
       const merged = { ...it, ...patch };
-      const qty = Number(merged.quantity) || 0;
+      const qty = Math.max(0, Number(merged.quantity) || 0);
       const price = Math.max(0, Math.round(Number(merged.unit_price_vnd) || 0));
       return {
         ...merged,
+        quantity: qty,
         unit_price_vnd: price,
         line_total_vnd: Math.max(0, Math.round(qty * price)),
       };
@@ -138,8 +146,24 @@ export function LineItemsEditor({
                       type="number"
                       min={0.01}
                       step="any"
-                      value={item.quantity}
-                      onChange={(e) => updateRow(idx, { quantity: parseFloat(e.target.value) || 0 })}
+                      value={qtyDrafts[idx] !== undefined ? qtyDrafts[idx] : String(item.quantity)}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setQtyDrafts((prev) => ({ ...prev, [idx]: raw }));
+                        const parsed = Number.parseFloat(raw);
+                        if (Number.isFinite(parsed) && parsed >= 0) {
+                          updateRow(idx, { quantity: parsed });
+                        } else if (raw === '') {
+                          updateRow(idx, { quantity: 0 });
+                        }
+                      }}
+                      onBlur={() =>
+                        setQtyDrafts((prev) => {
+                          const next = { ...prev };
+                          delete next[idx];
+                          return next;
+                        })
+                      }
                       className="mt-0.5 h-10 font-mono text-base sm:h-8 sm:text-xs"
                     />
                   </div>
@@ -151,10 +175,24 @@ export function LineItemsEditor({
                       id={priceId}
                       type="number"
                       min={0}
-                      step={1000}
-                      value={item.unit_price_vnd}
-                      onChange={(e) =>
-                        updateRow(idx, { unit_price_vnd: parseInt(e.target.value || '0', 10) || 0 })
+                      step={1}
+                      value={priceDrafts[idx] !== undefined ? priceDrafts[idx] : String(item.unit_price_vnd)}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setPriceDrafts((prev) => ({ ...prev, [idx]: raw }));
+                        const parsed = Number.parseInt(raw, 10);
+                        if (Number.isFinite(parsed) && parsed >= 0) {
+                          updateRow(idx, { unit_price_vnd: parsed });
+                        } else if (raw === '') {
+                          updateRow(idx, { unit_price_vnd: 0 });
+                        }
+                      }}
+                      onBlur={() =>
+                        setPriceDrafts((prev) => {
+                          const next = { ...prev };
+                          delete next[idx];
+                          return next;
+                        })
                       }
                       className="mt-0.5 h-10 font-mono text-base sm:h-8 sm:text-xs"
                     />

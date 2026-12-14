@@ -163,6 +163,8 @@ const ICON_MAP = {
 
 export type IconName = keyof typeof ICON_MAP;
 
+export type AppIconName = keyof typeof ICON_MAP;
+
 interface AppIconProps {
   name: IconName;
   className?: string;

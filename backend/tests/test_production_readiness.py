@@ -538,3 +538,341 @@ async def test_soft_delete_trash_restore_and_line_item_edit():
     finally:
         rate_limiter.reset()
         repo.reset_to_seed()
+
+
+def test_durable_eviction_preserves_sqlite_data(tmp_path: Path):
+    """RAM cache eviction in durable SQLite mode must NEVER delete persisted transactions or documents."""
+    from backend.app.models import DocumentRecord
+
+    db_path = tmp_path / "evict_safe.db"
+    test_repo = MemoryRepo(persist=True, db_file=db_path)
+    test_repo.MAX_TRANSACTIONS_PER_HOUSEHOLD = 2
+    test_repo.MAX_DOCUMENTS_PER_HOUSEHOLD = 2
+    hid = "hh_durable_1"
+    now_iso = "2026-12-01T10:00:00Z"
+
+    for i in range(4):
+        test_repo.save_document(
+            DocumentRecord(
+                id=f"doc_d_{i}",
+                household_id=hid,
+                kind="image",
+                mime_type="image/jpeg",
+                sha256=f"sha_{i}",
+                storage_path=f"{hid}/doc_d_{i}.jpg",
+                uploaded_at=now_iso,
+            )
+        )
+        test_repo.save_transaction(
+            Transaction(
+                id=f"txn_d_{i}",
+                household_id=hid,
+                date=f"2026-12-0{i + 1}",
+                type="revenue",
+                amount_vnd=100_000 * (i + 1),
+                counterparty=f"Khách {i}",
+                status="recorded",
+                created_at=now_iso,
+                updated_at=now_iso,
+            )
+        )
+
+    # RAM cache stays bounded, but ALL 4 rows remain intact and readable from SQLite
+    assert len(test_repo.transactions) <= 2
+    assert len(test_repo.documents) <= 2
+    all_txs = test_repo.list_transactions(household_id=hid)
+    assert len(all_txs) == 4
+    assert test_repo.get_transaction("txn_d_0") is not None
+    assert test_repo.get_document("doc_d_0") is not None
+
+    # Same durability guarantee for households & users when RAM cache evicts
+    test_repo.MAX_HOUSEHOLDS = 2
+    test_repo.MAX_USERS = 2
+    for i in range(4):
+        h_i = f"hh_ev_{i}"
+        ph_i = f"090111220{i}"
+        test_repo.save_household(h_i, {"id": h_i, "name": f"Quán {i}", "owner": f"Chủ {i}"})
+        test_repo.save_user(ph_i, {"phone": ph_i, "household_id": h_i, "owner": f"Chủ {i}"})
+    assert test_repo.get_household("hh_ev_0")["name"] == "Quán 0"
+    assert test_repo.get_user_by_phone("0901112200") is not None
+
+
+@pytest.mark.asyncio
+async def test_multi_instance_sse_polls_firestore_and_completes(monkeypatch: pytest.MonkeyPatch):
+    """Instance B streaming a job started on Instance A must poll Firestore and emit done without hanging."""
+    import asyncio as _asyncio
+    from backend.app.models import JobEventRecord, JobRecord
+    from backend.app.services.jobs import JobRunner
+
+    class _FakeSnap:
+        def __init__(self, data: dict[str, Any] | None):
+            self._data = data
+            self.exists = data is not None
+
+        def to_dict(self):
+            return dict(self._data) if self._data is not None else None
+
+    class _FakeDocRef:
+        def __init__(self, store: dict[str, dict[str, Any]], doc_id: str):
+            self._store = store
+            self._doc_id = doc_id
+
+        def set(self, data: dict[str, Any]):
+            self._store[self._doc_id] = dict(data)
+
+        def get(self):
+            return _FakeSnap(self._store.get(self._doc_id))
+
+    class _FakeCol:
+        def __init__(self, store: dict[str, dict[str, Any]]):
+            self._store = store
+
+        def document(self, doc_id: str):
+            return _FakeDocRef(self._store, doc_id)
+
+        def stream(self):
+            return [_FakeSnap(v) for v in self._store.values()]
+
+    class _FakeFS:
+        def __init__(self):
+            self.cols: dict[str, dict[str, dict[str, Any]]] = {}
+
+        def collection(self, name: str):
+            return _FakeCol(self.cols.setdefault(name, {}))
+
+        def batch(self):
+            return object()
+
+    shared_fs = _FakeFS()
+    repo_a = MemoryRepo(persist=False)
+    repo_a._persistence_enabled = True
+    repo_a._firestore_db = shared_fs
+
+    repo_b = MemoryRepo(persist=False)
+    repo_b._persistence_enabled = True
+    repo_b._firestore_db = shared_fs
+
+    # Speed up polling sleep for unit test
+    orig_sleep = _asyncio.sleep
+
+    async def _fast_sleep(_sec: float):
+        await orig_sleep(0.01)
+
+    monkeypatch.setattr("backend.app.services.jobs.asyncio.sleep", _fast_sleep)
+
+    # Instance A creates running job
+    job = JobRecord(id="job_cross_1", household_id="hh_x", document_id="doc_x", status="running", events=[])
+    repo_a.save_job(job)
+
+    # Instance B streams events for job_cross_1 (not in repo_b's local active jobs)
+    runner_b = JobRunner(repo_b)
+
+    async def _complete_on_instance_a():
+        await orig_sleep(0.03)
+        job.events.append(
+            JobEventRecord(
+                job_id="job_cross_1",
+                seq=1,
+                step="done",
+                status="ok",
+                message="Hoàn tất từ Instance A",
+                data={"decision": "recorded"},
+            )
+        )
+        job.status = "done"
+        repo_a.save_job(job)
+
+    writer_task = _asyncio.create_task(_complete_on_instance_a())
+    received: list[dict[str, Any]] = []
+    async for chunk in runner_b.stream_events("job_cross_1"):
+        if chunk.startswith("data: "):
+            received.append(json.loads(chunk[6:].strip()))
+    await writer_task
+
+    assert any(ev["step"] == "done" and ev["message"] == "Hoàn tất từ Instance A" for ev in received)
+
+    # Also verify list_telegram_links() reads from Firestore on Instance B
+    repo_a.save_telegram_link("chat_999", {"household_id": "hh_x", "telegram_first_name": "Lan"})
+    links_b = repo_b.list_telegram_links()
+    assert any(l["chat_id"] == "chat_999" for l in links_b)
+
+
+@pytest.mark.asyncio
+async def test_production_config_guard_api_404_and_telegram_dispatch(monkeypatch: pytest.MonkeyPatch):
+    """Verify SESSION_SECRET fail-fast on Cloud Run, JSON 404 on unknown /api/* routes, and admin guard on dispatch."""
+    from backend.app.core.config import validate_production_config
+
+    orig_cloud = settings.is_cloud_run
+    orig_admin = settings.admin_token
+    try:
+        settings.is_cloud_run = True
+        monkeypatch.delenv("SESSION_SECRET", raising=False)
+        with pytest.raises(RuntimeError, match="SESSION_SECRET"):
+            validate_production_config()
+
+        monkeypatch.setenv("SESSION_SECRET", "short")
+        with pytest.raises(RuntimeError, match="SESSION_SECRET"):
+            validate_production_config()
+
+        monkeypatch.setenv("SESSION_SECRET", "a" * 64)
+        validate_production_config()
+
+        settings.is_cloud_run = False
+        settings.admin_token = "super-secret-admin-token"
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            r_404 = await client.get("/api/this-route-does-not-exist")
+            assert r_404.status_code == 404
+            assert r_404.json()["error"]["code"] == "NOT_FOUND"
+
+            r_forb = await client.post("/api/telegram/daily-summary/dispatch")
+            assert r_forb.status_code == 403
+
+            r_ok = await client.post(
+                "/api/telegram/daily-summary/dispatch",
+                headers={"X-Admin-Token": "super-secret-admin-token"},
+            )
+            assert r_ok.status_code == 200
+            assert r_ok.json()["status"] == "ok"
+    finally:
+        settings.is_cloud_run = orig_cloud
+        settings.admin_token = orig_admin
+
+
+@pytest.mark.asyncio
+async def test_user_readiness_password_revocation_missing_amount_guard_and_zip_resilience(tmp_path: Path):
+    """Verify change-password cross-instance token revocation, missing-amount confirm guard, type-safe duplicate check, and resilient ZIP export."""
+    import io
+    import zipfile
+    import openpyxl
+    from agent.schemas import ExtractionResult, Warning
+    from agent.tools.duplicates import check_duplicate
+
+    repo.reset_to_seed()
+    rate_limiter.reset()
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            # 1. Register, edit contact phone in profile, then change password -> old token must be invalid even after RAM flush!
+            r_reg = await client.post(
+                "/api/auth/register",
+                json={
+                    "phone": "0912345678",
+                    "password": "InitialPassword!1",
+                    "owner": "Anh Hoàng",
+                    "name": "Tạp Hóa Hoàng Gia",
+                },
+            )
+            assert r_reg.status_code == 200
+            hid = r_reg.json()["household"]["id"]
+            old_tok = create_session_token(household_id=hid, owner="Anh Hoàng", token_version=1)
+
+            # Edit display phone in profile to a different hotline number
+            r_prof = await client.patch(
+                "/api/household/profile",
+                json={"name": "Tạp Hóa Hoàng Gia", "owner": "Anh Hoàng", "phone": "0988777666"},
+            )
+            assert r_prof.status_code == 200
+
+            r_chg = await client.post(
+                "/api/auth/change-password",
+                json={"current_password": "InitialPassword!1", "new_password": "UpdatedPassword!2"},
+            )
+            assert r_chg.status_code == 200
+            # Verify household persisted token_version >= 2 (so fresh Cloud Run instances reject old_tok)
+            assert repo.get_household_persisted_token_version(hid) >= 2
+            assert verify_session_token(old_tok) is None
+
+            # 2. Missing-amount placeholder (1000 VND + MISSING_FIELD) must block blind confirm until edited
+            missing_tx = Transaction(
+                id="txn_missing_amt",
+                household_id=hid,
+                date="2026-12-08",
+                type="revenue",
+                tax_group="phan_phoi_hang_hoa",
+                amount_vnd=1000,
+                counterparty="Khách lẻ",
+                status="needs_review",
+                warnings=[Warning(code="MISSING_FIELD", severity="high", message="Chứng từ còn thiếu thông tin: số tiền.")],
+                created_at="2026-12-08T08:00:00Z",
+                updated_at="2026-12-08T08:00:00Z",
+            )
+            repo.save_transaction(missing_tx)
+
+            r_blind_confirm = await client.post("/api/transactions/txn_missing_amt/confirm")
+            assert r_blind_confirm.status_code == 400
+            assert r_blind_confirm.json()["error"]["code"] == "AMOUNT_REQUIRED_BEFORE_CONFIRM"
+
+            # After patching the real amount, confirm succeeds cleanly
+            r_patch_amt = await client.patch("/api/transactions/txn_missing_amt", json={"amount_vnd": 185_000})
+            assert r_patch_amt.status_code == 200
+            r_good_confirm = await client.post("/api/transactions/txn_missing_amt/confirm")
+            assert r_good_confirm.status_code == 200
+            assert r_good_confirm.json()["amount_vnd"] == 185_000
+            assert r_good_confirm.json()["status"] == "recorded"
+
+            # 3. Revenue vs Expense with identical amount/date must NOT trigger false CROSS_DUPLICATE
+            exp_ext = ExtractionResult(
+                date="2026-12-08",
+                type="expense",
+                amount_vnd=185_000,
+                counterparty="Mua đá viên",
+                payment_method="transfer",
+            )
+            dup_w, dup_id = await check_duplicate(exp_ext, repo=repo, household_id=hid, doc_kind="transfer")
+            assert dup_w == [] and dup_id is None
+
+            # 4. Patching an expense into revenue auto-fixes tax_group so Excel S2a & S2c match 100%,
+            #    and a missing document file does not crash ZIP export
+            from backend.app.models import DocumentRecord
+
+            repo.save_document(
+                DocumentRecord(
+                    id="doc_missing_file",
+                    household_id=hid,
+                    kind="image",
+                    mime_type="image/jpeg",
+                    sha256="sha_missing",
+                    storage_path=f"{hid}/does_not_exist_on_disk.jpg",
+                    uploaded_at="2026-12-08T09:00:00Z",
+                )
+            )
+            repo.save_transaction(
+                Transaction(
+                    id="txn_exp_to_rev",
+                    household_id=hid,
+                    document_id="doc_missing_file",
+                    linked_document_ids=["doc_missing_file"],
+                    date="2026-12-08",
+                    type="expense",
+                    category="nhap_hang",
+                    tax_group="khong_tinh_thue",
+                    amount_vnd=320_000,
+                    counterparty="Đơn sỉ",
+                    status="recorded",
+                    created_at="2026-12-08T09:00:00Z",
+                    updated_at="2026-12-08T09:00:00Z",
+                )
+            )
+            r_flip = await client.patch("/api/transactions/txn_exp_to_rev", json={"type": "revenue"})
+            assert r_flip.status_code == 200
+            assert r_flip.json()["tax_group"] != "khong_tinh_thue"
+
+            r_zip = await client.get("/api/export?month=2026-12&evidence=true")
+            assert r_zip.status_code == 200
+            with zipfile.ZipFile(io.BytesIO(r_zip.content)) as zf:
+                csv_text = zf.read("doi_chieu_chung_tu.csv").decode("utf-8-sig")
+                assert "[Thiếu tệp gốc: doc_missing_file]" in csv_text
+                wb = openpyxl.load_workbook(io.BytesIO(zf.read("So_Ke_Toan_TT152_Keiki_2026-12.xlsx")))
+                s2a = wb["S2a-HKD_DoanhThu"]
+                s2c = wb["S2c-HKD_DoanhThuChiPhi"]
+                assert s2a.cell(s2a.max_row - 2, 4).value == 505_000
+                assert s2c.cell(s2c.max_row - 1, 5).value == 505_000
+
+            # 5. Durable repo does NOT leak demo price_history.json into real user households
+            durable_repo = MemoryRepo(persist=True, db_file=tmp_path / "real_user.db")
+            pts = await durable_repo.price_history("hh_real", "ca phe hat 1kg")
+            assert pts == []
+    finally:
+        rate_limiter.reset()
+        repo.reset_to_seed()

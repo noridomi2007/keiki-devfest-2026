@@ -6,6 +6,8 @@ import hmac
 import html
 import io
 import json
+import logging
+import os
 import re
 import secrets
 import time
@@ -18,6 +20,16 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from backend.app.core.config import settings
 from backend.app.core.errors import ApiError
+
+logger = logging.getLogger(__name__)
+
+# Set global Pillow decompression bomb pixel cap once at import (thread-safe; never mutate per-request)
+try:
+    from PIL import Image as _PILImage
+
+    _PILImage.MAX_IMAGE_PIXELS = 25_000_000
+except ImportError:
+    pass
 
 SESSION_COOKIE_NAME = "keiki_session"
 
@@ -164,8 +176,8 @@ def create_session_token(
     return f"{b64}.{sig}"
 
 
-def verify_session_token(token: str) -> dict[str, Any] | None:
-    """Verify HMAC-SHA256 signature, expiration, token version, and server-side revocation status."""
+def _verify_token_signature_and_payload(token: str) -> dict[str, Any] | None:
+    """Verify HMAC-SHA256 signature and expiration without version/revocation checks."""
     if not token or "." not in token:
         return None
     try:
@@ -179,8 +191,21 @@ def verify_session_token(token: str) -> dict[str, Any] | None:
             return None
         padded = b64 + "=" * (-len(b64) % 4)
         payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        if not isinstance(payload, dict):
+            return None
         if int(payload.get("exp", 0)) < int(time.time()):
             return None
+        return payload
+    except Exception:
+        return None
+
+
+def verify_session_token(token: str) -> dict[str, Any] | None:
+    """Verify HMAC-SHA256 signature, expiration, token version, and server-side revocation status."""
+    payload = _verify_token_signature_and_payload(token)
+    if payload is None:
+        return None
+    try:
         jti = str(payload.get("jti", ""))
         if not jti or jti in _REVOKED_JTIS:
             return None
@@ -189,8 +214,10 @@ def verify_session_token(token: str) -> dict[str, Any] | None:
                 if _CHECK_REVOKED_JTI_CB(jti):
                     _REVOKED_JTIS[jti] = int(payload.get("exp", int(time.time()) + 86400))
                     return None
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.error("Session revocation check failed: %s", exc)
+                if settings.is_cloud_run:
+                    return None
         hid = str(payload.get("hid", ""))
         token_ver = int(payload.get("ver", 1))
         min_ver = get_household_token_version(hid) if hid else 1
@@ -200,8 +227,10 @@ def verify_session_token(token: str) -> dict[str, Any] | None:
                 if persisted_ver > min_ver:
                     set_household_token_version(hid, persisted_ver)
                     min_ver = persisted_ver
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.error("Session token_version check failed: %s", exc)
+                if settings.is_cloud_run:
+                    return None
         if hid and token_ver < min_ver:
             return None
         return payload
@@ -212,7 +241,8 @@ def verify_session_token(token: str) -> dict[str, Any] | None:
 def revoke_session_token(token: str) -> None:
     """Revoke a session token's JTI in RAM and durable storage so it cannot be replayed after logout."""
     _cleanup_revoked_jtis()
-    claims = verify_session_token(token)
+    # Verify signature/expiry without rejecting on bumped token_version so logout/password-change always revokes JTI
+    claims = _verify_token_signature_and_payload(token)
     if claims and "jti" in claims:
         jti_str = str(claims["jti"])
         exp_ts = int(claims.get("exp", int(time.time()) + 86400))
@@ -220,8 +250,8 @@ def revoke_session_token(token: str) -> None:
         if _PERSIST_REVOKED_JTI_CB is not None:
             try:
                 _PERSIST_REVOKED_JTI_CB(jti_str, exp_ts)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.error("Persist revoked JTI failed: %s", exc)
 
 
 def extract_raw_token(request: Request) -> str:
@@ -250,7 +280,11 @@ def is_https_request(request: Request) -> bool:
     if request.url.scheme == "https":
         return True
     if settings.trust_proxy_headers:
-        return request.headers.get("x-forwarded-proto", "").lower() == "https"
+        raw_proto = request.headers.get("x-forwarded-proto", "")
+        parts = [p.strip().lower() for p in raw_proto.split(",") if p.strip()]
+        if parts:
+            idx = max(0, len(parts) - settings.trusted_proxy_hops)
+            return parts[idx] == "https"
     return False
 
 
@@ -300,7 +334,10 @@ def is_loopback_request(request: Request) -> bool:
     if request.headers.get("cf-connecting-ip") or request.headers.get("cf-ray"):
         return False
     client_ip = _get_client_ip(request).strip().lower()
-    if client_ip not in {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost", "testclient"}:
+    allowed_ips = {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}
+    if os.environ.get("PYTEST_CURRENT_TEST", "").strip() or not settings.is_cloud_run:
+        allowed_ips.add("testclient")
+    if client_ip not in allowed_ips:
         return False
     if not settings.trust_proxy_headers:
         raw_host = (request.headers.get("host") or request.url.netloc or "").strip().lower()
@@ -308,7 +345,10 @@ def is_loopback_request(request: Request) -> bool:
             host_only = raw_host.split("]")[0].lstrip("[")
         else:
             host_only = raw_host.split(":")[0]
-        if host_only not in {"", "localhost", "127.0.0.1", "::1", "test", "testserver", "testclient"}:
+        allowed_hosts = {"", "localhost", "127.0.0.1", "::1"}
+        if os.environ.get("PYTEST_CURRENT_TEST", "").strip() or not settings.is_cloud_run:
+            allowed_hosts.update({"test", "testserver", "testclient"})
+        if host_only not in allowed_hosts:
             return False
     return True
 
@@ -387,11 +427,13 @@ async def read_upload_bounded(file: UploadFile, max_bytes: int) -> bytes:
 
 
 def sanitize_spreadsheet_cell(value: Any) -> Any:
-    """Prevent Excel / Google Sheets / CSV Formula Injection (DDE / =HYPERLINK attacks)."""
-    if not isinstance(value, str):
+    """Prevent Excel / Google Sheets / CSV Formula Injection (DDE / =HYPERLINK / leading control chars)."""
+    if not isinstance(value, str) or not value:
         return value
+    if value[0] in ("\t", "\r", "\n"):
+        return f"'{value}"
     stripped = value.lstrip()
-    if stripped and stripped[0] in ("=", "+", "-", "@", "\t", "\r"):
+    if stripped and stripped[0] in ("=", "+", "-", "@"):
         return f"'{value}"
     return value
 
@@ -470,8 +512,6 @@ def validate_file_security(data: bytes, mime_type: str) -> tuple[bool, str]:
         try:
             from PIL import Image, UnidentifiedImageError
 
-            orig_limit = Image.MAX_IMAGE_PIXELS
-            Image.MAX_IMAGE_PIXELS = 25_000_000
             try:
                 with Image.open(io.BytesIO(data)) as img:
                     w, h = img.size
@@ -488,8 +528,6 @@ def validate_file_security(data: bytes, mime_type: str) -> tuple[bool, str]:
             except (UnidentifiedImageError, OSError):
                 if len(data) > 256:
                     return False, "Dữ liệu tệp ảnh bị hỏng hoặc không đúng cấu trúc."
-            finally:
-                Image.MAX_IMAGE_PIXELS = orig_limit
         except ImportError:
             pass
 
@@ -537,6 +575,7 @@ class SlidingWindowRateLimiter:
     """
 
     _MAX_BUCKETS = 10_000
+    _MAX_ACCT_FAIL_BUCKETS = 4_000
 
     def __init__(self) -> None:
         self._buckets: dict[str, deque[float]] = {}
@@ -548,7 +587,8 @@ class SlidingWindowRateLimiter:
         self._bucket_windows.clear()
 
     def _evict_if_over_capacity(self, now: float, default_window: float) -> None:
-        if now - self._last_cleanup > 120.0 or len(self._buckets) > 5000:
+        # Throttle full stale-key sweep to at most once every 5s even under high load (prevents O(N) CPU DoS)
+        if now - self._last_cleanup > 120.0 or (len(self._buckets) > 5000 and now - self._last_cleanup > 5.0):
             stale_keys = [
                 k
                 for k, q in self._buckets.items()
@@ -558,6 +598,13 @@ class SlidingWindowRateLimiter:
                 self._buckets.pop(k, None)
                 self._bucket_windows.pop(k, None)
             self._last_cleanup = now
+
+        # Bound acct_fail buckets independently so fake-phone sprays cannot evict IP rate-limit buckets
+        acct_keys = [k for k in self._buckets if k.startswith("acct_fail:")]
+        if len(acct_keys) > self._MAX_ACCT_FAIL_BUCKETS:
+            for k in acct_keys[: len(acct_keys) - self._MAX_ACCT_FAIL_BUCKETS]:
+                self._buckets.pop(k, None)
+                self._bucket_windows.pop(k, None)
 
         if len(self._buckets) >= self._MAX_BUCKETS:
             excess = len(self._buckets) - self._MAX_BUCKETS + 1

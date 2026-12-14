@@ -46,6 +46,9 @@ WarningCode = Literal[
 WarningSeverity = Literal["high", "medium", "info"]
 
 
+_UNIT_SENTINELS = {"null", "none", "n/a", "na", "-", "—", "undefined"}
+
+
 class Item(BaseModel):
     name: str = Field(min_length=1, max_length=240)
     unit: str = Field(default="Đơn vị", min_length=1, max_length=40)
@@ -57,7 +60,9 @@ class Item(BaseModel):
     @classmethod
     def _coerce_unit(cls, val: Any) -> str:
         s = str(val).strip() if val is not None else ""
-        return s[:40] if s else "Đơn vị"
+        if not s or s.lower() in _UNIT_SENTINELS:
+            return "Đơn vị"
+        return s[:40]
 
 
 class Warning(BaseModel):
@@ -82,7 +87,7 @@ class ExtractionResult(BaseModel):
     amount_vnd: int | None = None
     counterparty: str | None = None
     tax_code: str | None = None
-    items: list[Item] = Field(default_factory=list)
+    items: list[Item] = Field(default_factory=list, max_length=100)
     transcript: str | None = None
     confidence: ConfidenceScores = Field(default_factory=ConfidenceScores)
     clarification_question: str | None = None
@@ -107,10 +112,10 @@ class Transaction(BaseModel):
     category: CategoryType | None = None
     tax_group: TaxGroupType = "khong_tinh_thue"
     payment_method: PaymentMethodType = "unknown"
-    amount_vnd: int = Field(gt=0)
+    amount_vnd: int = Field(gt=0, le=100_000_000_000)
     counterparty: str | None = None
     tax_code: str | None = None
-    items: list[Item] = Field(default_factory=list)
+    items: list[Item] = Field(default_factory=list, max_length=100)
     transcript: str | None = None
     confidence: dict[str, float] = Field(default_factory=dict)
     status: TransactionStatus = "needs_review"
@@ -127,6 +132,7 @@ class PricePoint(BaseModel):
     counterparty_norm: str | None = None
     unit_price_vnd: int
     date: str
+    unit: str = "Đơn vị"
 
 
 class TaxCodeInfo(BaseModel):

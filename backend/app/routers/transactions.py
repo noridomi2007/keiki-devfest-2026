@@ -97,7 +97,12 @@ async def create_manual_transaction(
     clean_counterparty = sanitize_prompt_input(payload.counterparty, max_len=240) or None
     clean_tax_code = sanitize_prompt_input(payload.tax_code, max_len=25) or None
     clean_items = [
-        it.model_copy(update={"name": sanitize_prompt_input(it.name, max_len=240) or "Hàng hóa"})
+        it.model_copy(
+            update={
+                "name": sanitize_prompt_input(it.name, max_len=240) or "Hàng hóa",
+                "unit": sanitize_prompt_input(it.unit, max_len=40) or "Đơn vị",
+            }
+        )
         for it in payload.items
     ]
     ext_tmp = ExtractionResult(
@@ -109,10 +114,11 @@ async def create_manual_transaction(
         counterparty=clean_counterparty,
         items=clean_items,
     )
-    cat, tax_grp = classify_category_and_tax(ext_tmp)
+    cat, tax_grp = classify_category_and_tax(ext_tmp, honor_explicit_tax_group=bool(payload.tax_group))
+    effective_tax_group = "khong_tinh_thue" if payload.type == "expense" else (payload.tax_group or tax_grp)
     amt_str = f"{payload.amount_vnd:,}".replace(",", ".") + " đ"
     tx = Transaction(
-        id=f"txn_{uuid.uuid4().hex[:8]}",
+        id=f"txn_{uuid.uuid4().hex[:16]}",
         household_id=hid,
         document_id=None,
         linked_document_ids=[],
@@ -120,7 +126,7 @@ async def create_manual_transaction(
         date=payload.date,
         type=payload.type,
         category=payload.category or cat,
-        tax_group=payload.tax_group or tax_grp,
+        tax_group=effective_tax_group,
         payment_method=payload.payment_method,
         amount_vnd=payload.amount_vnd,
         counterparty=clean_counterparty,
@@ -179,9 +185,58 @@ async def patch_transaction(
         updates["tax_code"] = sanitize_prompt_input(updates["tax_code"], max_len=25) or None
     if "items" in updates and updates["items"] is not None:
         updates["items"] = [
-            it.model_copy(update={"name": sanitize_prompt_input(it.name, max_len=240) or "Hàng hóa"})
+            it.model_copy(
+                update={
+                    "name": sanitize_prompt_input(it.name, max_len=240) or "Hàng hóa",
+                    "unit": sanitize_prompt_input(it.unit, max_len=40) or "Đơn vị",
+                }
+            )
             for it in (payload.items or [])
         ]
+
+    # Guard status transitions via PATCH: rejected records must go through /restore, and unverified 1000đ placeholders cannot bypass confirm guard
+    if "status" in updates and updates["status"] is not None:
+        if tx.status == "rejected" and updates["status"] != "rejected":
+            raise ApiError(
+                status_code=400,
+                code="USE_RESTORE_ENDPOINT",
+                message="Bút toán đang nằm trong Thùng rác. Vui lòng dùng nút Khôi phục thay vì sửa trạng thái trực tiếp.",
+            )
+        if updates["status"] == "recorded" and "amount_vnd" not in updates:
+            if tx.amount_vnd == 1000 and any(
+                w.code == "MISSING_FIELD" and "số tiền" in w.message for w in tx.warnings
+            ):
+                raise ApiError(
+                    status_code=400,
+                    code="AMOUNT_REQUIRED_BEFORE_CONFIRM",
+                    message="Chứng từ này chưa rõ số tiền thực tế. Vui lòng cập nhật số tiền trước khi ghi sổ.",
+                )
+
+    # Keep tax_group consistent when transaction type changes between revenue and expense
+    next_type = updates.get("type", tx.type)
+    next_tax_group = updates.get("tax_group", tx.tax_group)
+    if next_type == "expense" and next_tax_group != "khong_tinh_thue":
+        updates["tax_group"] = "khong_tinh_thue"
+    elif next_type == "revenue" and (not next_tax_group or next_tax_group == "khong_tinh_thue"):
+        ext_check = ExtractionResult(
+            type="revenue",
+            category=updates.get("category", tx.category),
+            counterparty=updates.get("counterparty", tx.counterparty),
+            transcript=tx.transcript,
+            items=updates.get("items", tx.items) or [],
+        )
+        _, inferred_grp = classify_category_and_tax(ext_check)
+        updates["tax_group"] = inferred_grp if inferred_grp != "khong_tinh_thue" else "phan_phoi_hang_hoa"
+
+    # Once user explicitly edits amount_vnd, clear any MISSING_FIELD warning on 'số tiền'
+    if "amount_vnd" in updates and updates["amount_vnd"] and updates["amount_vnd"] > 0:
+        cleaned_warnings = []
+        for w in tx.warnings:
+            if w.code == "MISSING_FIELD" and "số tiền" in w.message:
+                continue
+            cleaned_warnings.append(w)
+        if len(cleaned_warnings) != len(tx.warnings):
+            updates["warnings"] = cleaned_warnings
 
     changes: list[str] = []
     if "amount_vnd" in updates and updates["amount_vnd"] != tx.amount_vnd:
@@ -213,7 +268,8 @@ async def patch_transaction(
         final_amount = int(updates.get("amount_vnd") or tx.amount_vnd)
         final_items = updates["items"] if "items" in updates and updates["items"] is not None else tx.items
         rechecked = validate_totals(ExtractionResult(amount_vnd=final_amount, items=final_items))
-        kept_warnings = [w for w in tx.warnings if w.code != "TOTAL_MISMATCH"]
+        base_warnings = updates.get("warnings", tx.warnings)
+        kept_warnings = [w for w in base_warnings if w.code != "TOTAL_MISMATCH"]
         if rechecked:
             kept_warnings.extend(rechecked)
         updates["warnings"] = kept_warnings
@@ -289,12 +345,28 @@ async def confirm_transaction(
     tx = _get_owned_transaction(tx_id, hid)
     _ensure_period_unlocked(hid, tx.date)
 
+    if tx.status == "rejected":
+        raise ApiError(
+            status_code=400,
+            code="TRANSACTION_REJECTED",
+            message="Bút toán này đã bị hủy/xóa mềm. Vui lòng khôi phục từ Thùng rác trước khi duyệt.",
+        )
+
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     merge_flag = payload.merge_into_duplicate if payload else False
 
+    if not merge_flag and tx.amount_vnd == 1000 and any(
+        w.code == "MISSING_FIELD" and "số tiền" in w.message for w in tx.warnings
+    ):
+        raise ApiError(
+            status_code=400,
+            code="AMOUNT_REQUIRED_BEFORE_CONFIRM",
+            message="Chứng từ này chưa rõ số tiền thực tế. Vui lòng bấm 'Sửa lại số tiền' trước khi duyệt ghi vào sổ.",
+        )
+
     if merge_flag and tx.duplicate_of_id:
         orig_tx = repo.get_transaction(tx.duplicate_of_id)
-        if orig_tx and orig_tx.household_id == hid:
+        if orig_tx and orig_tx.household_id == hid and orig_tx.status != "rejected":
             _ensure_period_unlocked(hid, orig_tx.date)
             merged_docs = list(orig_tx.linked_document_ids)
             for doc_id in ([tx.document_id] if tx.document_id else []) + tx.linked_document_ids:

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -53,6 +53,12 @@ export function AgentCopilotModal({
       text: 'Chào anh/chị! Em là trợ lý sổ sách Keiki AI. Anh/chị có thể hỏi số liệu thu chi, tìm khoản chi lớn, kiểm tra ngưỡng doanh thu thuế hoặc nhờ em gộp chứng từ nghi trùng.',
     },
   ]);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [turns, busy, open]);
 
   const sendPrompt = async (messageText: string) => {
     const trimmed = messageText.trim();
@@ -81,6 +87,7 @@ export function AgentCopilotModal({
       }
     } catch (err) {
       setError((err as Error).message || 'Không thể kết nối tới trợ lý Keiki Agent.');
+      setInput(trimmed);
     } finally {
       setBusy(false);
     }
@@ -98,7 +105,7 @@ export function AgentCopilotModal({
           <div className="flex flex-wrap items-center gap-2 pr-6">
             <DialogTitle className="flex items-center gap-2 text-lg font-bold text-foreground">
               <AppIcon name="psychology" className="text-xl text-brand-ink" />
-              Trợ lý kế toán Keiki AI
+              <span>Trợ lý kế toán Keiki AI</span>
             </DialogTitle>
             <Badge variant="outline" className="font-mono text-xs font-bold text-brand-ink">
               Kỳ {month}
@@ -192,6 +199,7 @@ export function AgentCopilotModal({
               Keiki AI đang đối chiếu dữ liệu sổ kế toán...
             </div>
           )}
+          <div ref={messagesEndRef} />
         </div>
 
         {error && (
